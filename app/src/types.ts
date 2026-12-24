@@ -31,7 +31,7 @@ export type At = { kind: 'folder' | 'file'; path: string } | { kind: 's3'; endpo
 export interface Place {
   id: Id; name: string; at: At; cloud: string | null; path: string; connected: boolean; open: boolean; remembered: boolean; imported: boolean; needs_secret: boolean; secret?: string
   free: number | null; total: number | null; drive: { letter: string; label: string; windows: boolean; kind: string } | null; erased: boolean; warnings: string[]; backups: number; newest: Known | null
-  last_backup: number | null; last_verified: number | null; last_good: number | null; can_write: boolean; schedules: number
+  last_backup: number | null; last_verified: number | null; last_good: number | null; can_write: boolean; add_only: boolean; schedules: number
 }
 export interface Item {
   id: Id; kind: string; tab: 'apps' | 'mine' | 'dev' | 'files' | 'unsure'; name: string; detail: string; publisher: string; version: string; arch: string; scope: string; location: string; drive: string

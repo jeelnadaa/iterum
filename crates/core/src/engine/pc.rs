@@ -5,7 +5,7 @@ use crate::env::{self, Before, Change};
 use crate::quarantine::Quarantine;
 use crate::recipes::{self, Recipe};
 use crate::save::Manifest;
-use crate::{admin, places, share};
+use crate::{admin, habits, places, share};
 
 /// A change to a variable that can be taken back.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -125,6 +125,37 @@ impl Engine {
                     self.db.set(k, &l)?;
                 }
                 NOTHING
+            }
+            // ---- where does this app keep its settings?
+            "habits" => out(json!({ "on": self.db.get::<habits::Start>("habits")?.map(|s| json!({ "name": s.name, "since": s.since / 1000 })), "found": self.db.get::<Value>("habits-found")? })),
+            "habits_begin" => {
+                let name = a.s("name")?;
+                self.start("habits_begin", "Noting what changes all the time", &name.clone(), move |e, r| {
+                    let s = habits::begin(&e.look_again(), &e.data, &name, &r.ctl)?;
+                    e.db.unset("habits-found")?;
+                    e.db.set("habits", &s)?;
+                    NOTHING
+                })
+            }
+            "habits_end" => {
+                let s: habits::Start = self.db.get("habits")?.ok_or_else(|| Error::new(Code::NeverSeen, "Iterum is not watching anything"))?;
+                self.start("habits_end", "Looking at what changed", &s.name.clone(), move |e, r| {
+                    let l = habits::end(&e.look_again(), &e.data, &s, &r.ctl)?;
+                    e.db.set("habits-found", &json!({ "name": s.name, "changes": l }))?;
+                    e.db.unset("habits")?;
+                    out(json!({ "changes": l.len() }))
+                })
+            }
+            "habits_stop" => {
+                self.db.unset("habits")?;
+                self.db.unset("habits-found")?;
+                NOTHING
+            }
+            "habits_keep" => {
+                let r = habits::recipe(&a.s("name")?, &a.get::<Vec<habits::Change>>("changes")?)?;
+                own::keep_recipe(&self.db, &recipes::to_yaml(&r)?)?;
+                self.db.unset("habits-found")?;
+                out(r)
             }
             // ---- where things go
             "folders" => {

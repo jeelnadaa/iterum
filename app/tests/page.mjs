@@ -69,7 +69,8 @@ class App {
 
 /** What can be wrong with any page, whatever is on it. */
 export const look = (page) => page.evaluate(() => {
-  const out = [], cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), seen = (e) => e.checkVisibility({ opacityProperty: true })
+  // Every colour of the design has a value in the built program too.
+  const out = ['--ok', '--warn', '--bad', '--wait'].flatMap((v) => { const e = document.body.appendChild(document.createElement('i')); e.style.cssText = `color:red;background:var(${v})`; const c = getComputedStyle(e).backgroundColor; e.remove(); return c === 'rgba(0, 0, 0, 0)' ? [`${v} has no colour`] : [] }), cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), seen = (e) => e.checkVisibility({ opacityProperty: true })
   const rgb = (c) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); const d = cv.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255] }
   const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]) }
   const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1)
@@ -100,4 +101,4 @@ export const look = (page) => page.evaluate(() => {
   return [...new Set(out)]
 })
 
-export const pages = 'home home/wipe home/tasks home/lost home/passwords backups backups/inside backups/compare backups/usb backups/schedule backups/new/situation backups/new/drives backups/new/scan backups/new/review backups/new/missed backups/new/limits backups/new/run restore restore/wizard/choose restore/results restore/rescue restore/profiles pc/found pc/drives pc/env vault vault/add vault/emergency places/locations places/templates places/share activity/runs activity/health activity/undo activity/quarantine settings/look settings/updates settings/storage settings/security settings/own welcome/tour nothing/here'.split(' ')
+export const pages = 'home home/wipe home/tasks home/lost home/passwords backups backups/inside backups/compare backups/usb backups/schedule backups/new/situation backups/new/drives backups/new/scan backups/new/review backups/new/missed backups/new/limits backups/new/run restore restore/wizard/choose restore/results restore/rescue restore/profiles pc/found pc/drives pc/env pc/watch vault vault/add vault/emergency places/locations places/templates places/share activity/runs activity/health activity/undo activity/quarantine settings/look settings/updates settings/storage settings/security settings/own welcome/tour nothing/here'.split(' ')

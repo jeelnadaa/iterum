@@ -114,6 +114,10 @@ impl Engine {
                     b.limit = l;
                     self.repos.lock().unwrap().remove(&p.id);
                 }
+                if let Some(on) = a.opt::<bool>("add_only")? {
+                    p.add_only = on;
+                    self.repos.lock().unwrap().remove(&p.id);
+                }
                 storage::put(&self.db, &p)?;
                 NOTHING
             }
@@ -153,6 +157,9 @@ impl Engine {
             }
             "trash" | "untrash" => {
                 let (place, id) = (a.s("place")?, a.s("id")?);
+                if storage::get(&self.db, &place)?.add_only {
+                    return Err(storage::only_adds());
+                }
                 let r = self.repo(&place)?;
                 if cmd == "trash" { r.trash(&id)? } else { r.untrash(&id)? }
                 self.fresh(&mut storage::get(&self.db, &place)?, &r)?;
@@ -346,7 +353,7 @@ impl Engine {
             "free": drive.map(|d| d.volume.free), "total": drive.map(|d| d.volume.total), "drive": drive.map(|d| json!({ "letter": d.volume.letter, "label": d.volume.label, "windows": d.volume.is_windows, "kind": d.volume.kind })),
             "erased": drive.is_some_and(|d| fate(&settings.drives, &d.volume) == Fate::Erase),
             "warnings": storage::warnings(m, p), "backups": known.len(), "newest": known.last(),
-            "last_backup": p.last_backup, "last_verified": p.last_verified, "last_good": p.last_good,
+            "last_backup": p.last_backup, "last_verified": p.last_verified, "last_good": p.last_good, "add_only": p.add_only,
             "can_write": !matches!(p.at, Where::File { .. }),
             "schedules": settings.schedules.iter().filter(|s| s.place == p.id).count(),
         }))
@@ -381,7 +388,7 @@ impl Engine {
                 Archive::open(path)?;
                 (true, path.display().to_string())
             }
-            Where::S3(b) => (Repo::exists(&storage::S3::new(b, &a.s("secret")?)?)?, format!("{}/{}", b.bucket, b.prefix)),
+            Where::S3(b) => (Repo::exists(&storage::S3::new(b, &a.s("secret")?, false)?)?, format!("{}/{}", b.bucket, b.prefix)),
         };
         let p = self.fresh_place(&m, at, String::new());
         let drive = match &p.at {
@@ -437,7 +444,7 @@ impl Engine {
         if taken(&auto) {
             auto = (2..).map(|n| format!("{auto} {n}")).find(|n| !taken(n)).expect("one is free");
         }
-        Place { id: storage::new_id(), name: if name.trim().is_empty() { auto } else { name }, at, repo: String::new(), volume, cloud, last_backup: 0, last_verified: 0, last_good: false, seen: vec![], remembered: false, imported: false }
+        Place { id: storage::new_id(), name: if name.trim().is_empty() { auto } else { name }, at, repo: String::new(), volume, cloud, last_backup: 0, last_verified: 0, last_good: false, seen: vec![], remembered: false, imported: false, add_only: false }
     }
     fn store_for(&self, a: &Args, m: &Machine, p: &Place) -> Result<Arc<dyn Storage>> {
         if let (Where::S3(_), Some(s)) = (&p.at, a.opt::<String>("secret")?) {
@@ -603,6 +610,9 @@ impl Engine {
     fn cleanup(self: &Arc<Self>, a: &Args) -> Result<Value> {
         let (id, ids, now_) = (a.s("place")?, a.or::<Vec<String>>("trash")?, a.or::<bool>("now")?);
         let p = storage::get(&self.db, &id)?;
+        if p.add_only {
+            return Err(storage::only_adds());
+        }
         self.start("cleanup", &format!("Cleaning up {}", p.name), &id.clone(), move |e, _| {
             let r = e.repo(&id)?;
             for i in &ids {
@@ -681,6 +691,9 @@ impl Engine {
     fn place_repair(self: &Arc<Self>, a: &Args) -> Result<Value> {
         let id = a.s("place")?;
         let p = storage::get(&self.db, &id)?;
+        if p.add_only {
+            return Err(storage::only_adds());
+        }
         self.start("repair", &format!("Preparing the repair of {}", p.name), &id.clone(), move |e, r| {
             let repo = e.repo(&id)?;
             let stop = AtomicBool::new(false);

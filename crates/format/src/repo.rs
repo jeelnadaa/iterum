@@ -912,6 +912,11 @@ impl Repo {
         guard.still_mine()?;
         s.schema = 1;
         s.id = crypto::random();
+        // The newest one is found by its time, so two never share a second.
+        let taken: HashSet<i64> = self.all_snapshots()?.0.iter().filter(|o| o.computer == s.computer).map(|o| o.time).collect();
+        while taken.contains(&s.time) {
+            s.time += 1;
+        }
         s.stats.added = w.added();
         for r in &s.roots {
             if !self.has(&r.tree) {

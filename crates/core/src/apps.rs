@@ -392,7 +392,7 @@ pub fn use_signals(i: &mut Item, s: &Signals) {
 }
 
 /// Programs in ordinary folders that no install record explains.
-pub fn standalone(m: &Machine, f: &walk::Found, known: &[PathBuf], projects: &[PathBuf], x: &Signals) -> Vec<Item> {
+pub fn standalone(m: &Machine, f: &walk::Found, known: &[PathBuf], projects: &[PathBuf], x: &Input) -> Vec<Item> {
     let mut groups: BTreeMap<PathBuf, Vec<(PathBuf, u64, i64)>> = BTreeMap::new();
     let inside = |p: &Path, n: &str| m.folder(n).is_some_and(|d| starts_with(p, d));
     let open: Vec<PathBuf> = ["desktop", "documents", "downloads", "profile", "pictures", "music", "videos"].iter().filter_map(|n| m.folder(n).map(Into::into)).chain(m.volumes.iter().map(|v| v.mount.clone())).collect();
@@ -485,10 +485,11 @@ pub fn standalone(m: &Machine, f: &walk::Found, known: &[PathBuf], projects: &[P
                 i.limits.push(Limit { code: Some(iterum_format::Code::OriginUnknown), text: "We copy it, but we don’t know if it will run on another PC.".into() });
             }
         }
-        use_signals(&mut i, x);
+        use_signals(&mut i, &x.signals);
         if m.live && i.signer.is_none() {
             i.facts["unsigned"] = Value::Bool(true);
         }
+        recipes::add_settings(m, x.own, &mut i);
         i.detail = [i.version.clone(), top.display().to_string()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
         out.push(i);
     }
@@ -580,7 +581,7 @@ pub fn chocolatey(m: &Machine) -> Vec<Package> {
         .collect()
 }
 
-pub fn scoop(m: &Machine) -> Vec<Item> {
+pub fn scoop(m: &Machine, own: &[recipes::Recipe]) -> Vec<Item> {
     let root = m.profile().join("scoop");
     let mut out = vec![];
     for d in std::fs::read_dir(root.join("apps")).into_iter().flatten().flatten() {
@@ -615,6 +616,7 @@ pub fn scoop(m: &Machine) -> Vec<Item> {
             i.group = Group::Hard;
             i.parts.push(Part { role: "data".into(), location: format!("loc:scoop-{}", i.family), known: Some(("profile".into(), PathBuf::from(r"scoop\persist").join(&i.name))), path: persist, ..Default::default() });
         }
+        recipes::add_settings(m, own, &mut i);
         out.push(i);
     }
     out

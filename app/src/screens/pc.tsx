@@ -1,10 +1,13 @@
-import { useState } from 'react'
-import { Btn, Dialog, Field, Fold, Num, Page, Path, Plate, Seg, Status, Tabs, type Mark } from '@/ui/kit'
+import { useEffect, useState } from 'react'
+import { bed } from '@/bed/bed'
+import { sound } from '@/bed/sound'
+import { Btn, Check, Dialog, Field, Fold, Num, Page, Path, Plate, Seg, Status, Tabs, type Mark } from '@/ui/kit'
 import { Icon } from '@/ui/icons'
 import { ask } from '../api'
-import { Empty, Learn, Oops, Progress, RowOf, Wait, live, useJob } from '../parts'
-import { act, confirm, doing, go, link, toast, unlocked, useAsk } from '../store'
+import { Crumb, Empty, JobButtons, Learn, Oops, Progress, RowOf, Wait, live, useJob } from '../parts'
+import { act, confirm, doing, go, link, toast, unlocked, useAsk, useParams } from '../store'
 import { ago, day, many, num, when, size } from '../words'
+import type { Item } from '../types'
 import { cityOf, DriveList, useDrives } from './drives'
 import { Review, useFound } from './review'
 
@@ -93,4 +96,31 @@ function Env() {
   )
 }
 
-export function PcPages({ at }: { at?: string }) { return at === 'drives' ? <Drives /> : at === 'env' ? <Env /> : <Found /> }
+// ---- Watch mode ------------------------------------------------------------------------------
+
+interface Habit { kind: 'folder' | 'registry'; root: string; path: string; include: string[]; exclude: string[]; shown: string; files: number; bytes: number; sample: string[]; grade: 'owned' | 'likely' | 'uncertain'; why: string }
+const eyeArt = ['...#####...', '.##.....##.', '#...ooo...#', '#...ooo...#', '#...ooo...#', '.##.....##.', '...#####...']
+/** Finds out where an unknown app keeps its settings, by looking at what changes while it is open. */
+function Watch() {
+  const p = useParams(), a = useAsk<{ on: { name: string; since: number } | null; found: { name: string; changes: Habit[] } | null }>('habits'), job = useJob('habits_begin', 'habits_end'), busy = live(job), found = useAsk<{ items: Item[] }>('found')
+  const [name, setName] = useState(p.get('name') ?? ''), [off, setOff] = useState<string[] | null>(null), on = a.v?.on, got = on ? null : a.v?.found, id = (c: Habit) => c.kind + c.root + c.path + c.include
+  const l = got?.changes ?? [], none = off ?? l.filter((c) => c.grade === 'uncertain').map(id), sel = l.filter((c) => !none.includes(id(c))), apps = [...new Set((found.v?.items ?? []).filter((i) => ['app', 'my_app'].includes(i.kind) && i.support !== 'full').map((i) => i.name))]
+  useEffect(() => setOff(null), [got?.name, l.length])
+  const keep = () => void act(() => ask('habits_keep', { name: got!.name, changes: sel }), () => { sound.done(); bed.ring(2); toast(`Iterum knows ${got!.name} now. Look at this PC again to back it up.`, { undo: () => void doing('scan'), undoText: 'Look now' }); go('pc/found') })
+  return (
+    <Page title={busy ? 'One moment.' : on ? 'Open it now.' : got ? (l.length ? 'Was it these?' : 'Nothing moved.') : 'Where does it keep them?'} kicker={<Crumb to="pc/found">Found</Crumb>} scene={['picture', { art: eyeArt, bob: !!on }]}
+      lead={busy ? undefined : on ? `Open ${on.name}, change a setting, and close it again. Then come back.` : got ? (l.length ? `This changed on your PC while ${got.name} was open. Keep what belongs to it.` : `Nothing on this PC changed while ${got.name} was open.`) : 'Iterum doesn’t know every app. Open it once while Iterum watches, and it sees where the settings go.'}
+      foot={busy ? <JobButtons job={job} /> : on ? <><Btn kind="main" icon="check" onClick={() => void doing('habits_end')}>I closed it</Btn><Btn kind="quiet" onClick={() => void doing('habits_stop')}>Never mind</Btn></>
+        : got ? <><Btn kind="main" icon="check" off={!sel.length && 'Tick at least one place first'} onClick={keep}>{sel.length ? `Keep ${sel.length === 1 ? 'this place' : `these ${sel.length} places`}` : 'Keep them'}</Btn><Btn kind="quiet" onClick={() => void doing('habits_stop')}>Start over</Btn></>
+        : <Btn kind="main" icon="eye" off={!name.trim() && 'Say which app it is first'} onClick={() => void doing('habits_begin', { name: name.trim() })}>Start watching</Btn>}>
+      <Oops e={a.err ?? (job?.state === 'failed' ? job.error : undefined)} />
+      {busy ? <Progress job={job} /> : on ? <ol className="steps">{['Close it first if it is open, so it writes everything down.', `Open ${on.name} and change something, such as its theme.`, 'Close it completely, also next to the clock.'].map((x) => <li key={x}><span>{x}</span></li>)}</ol>
+        : got ? <><div className="rows">{l.map((c) => <div className={`row ${none.includes(id(c)) ? 'gone' : ''}`} key={id(c)} style={{ alignItems: 'start' }}><Check hide label={c.shown} on={!none.includes(id(c))} set={(v) => setOff(v ? none.filter((x) => x !== id(c)) : [...none, id(c)])} /><span><Path>{c.shown}</Path><small>{c.why}{c.kind === 'folder' && ` ${many(c.files, 'file')}, ${size(c.bytes)}.`}</small>{c.sample.length > 0 && <small className="mono">{c.sample.slice(0, 3).join(', ')}</small>}</span><span className="end"><Status k={c.grade === 'uncertain' ? 'wait' : 'ok'}>{c.grade === 'uncertain' ? 'Unsure' : 'Likely'}</Status></span></div>)}</div>
+          {l.length ? <p className="note">Folders for caches and logs are left out. You can change all of it later in <button type="button" className="link" {...link('settings/own')}>Settings, Iterum itself</button>.</p> : <p>Perhaps it saves only when you change something, or it keeps its settings online. Try once more and change a setting.</p>}</>
+        : <><Field label="The app" value={name} set={setName} auto placeholder="As it is called in Installed apps" />{apps.length > 0 && <Fold title={`Apps Iterum can install but has no settings for (${apps.length})`}><div className="line">{apps.slice(0, 60).map((n) => <Btn small key={n} pressed={n === name} onClick={() => setName(n)}>{n}</Btn>)}</div></Fold>}
+          <p className="note">Iterum compares names, times and sizes of files in your app folders, before and after. It doesn’t open them, and nothing is sent.</p></>}
+    </Page>
+  )
+}
+
+export function PcPages({ at }: { at?: string }) { return at === 'watch' ? <Watch /> : at === 'drives' ? <Drives /> : at === 'env' ? <Env /> : <Found /> }

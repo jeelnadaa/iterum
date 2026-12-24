@@ -79,6 +79,7 @@ const pages: Hit[] = [
   { id: 'a6', icon: 'retry', name: 'Get files off an old Windows drive', sub: 'Restore, Rescue', run: () => go('restore/rescue') },
   { id: 'a7', icon: 'undo', name: 'Undo a restore', sub: 'Activity, Undo', run: () => go('activity/undo') },
   { id: 'a8', icon: 'key', name: 'Recovery key and people you trust', sub: 'Notes & Vault, For emergencies', run: () => go('vault/emergency') },
+  { id: 'a9', icon: 'eye', name: 'Find where an app keeps its settings', sub: 'My PC, Watch mode', run: () => go('pc/watch') },
   ...nav.map((n): Hit => ({ id: 'nav' + n.v, icon: n.icon, name: n.t, sub: n.tip, run: () => go(n.v) })),
 ]
 const traceMark: Record<string, [Mark, string, IconName]> = { here: ['ok', 'On this PC', 'pc'], restored: ['ok', 'Restored', 'restore'], backup: ['ok', 'In a backup', 'backups'], skipped: ['off', 'Skipped by you', 'minus'], impossible: ['bad', 'Can’t be saved', 'cross'] }

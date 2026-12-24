@@ -42,6 +42,7 @@
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "nsis": {
         "installMode": "perMachine",
+        "minimumWebview2Version": "130.0.0.0",
         "installerIcon": "icons/icon.ico",
         "installerHooks": "installer.nsh",
         "startMenuFolder": ""

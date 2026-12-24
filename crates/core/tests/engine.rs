@@ -562,6 +562,24 @@ fn this_pc_its_settings_and_recipes() {
     assert_eq!(list(&app.ask("recipes", json!({}))["own"]).len(), 1);
     app.no("recipe_try", json!({ "yaml": format!("{own}\nrun: format c:") }));
 
+    // Nobody knows where the label printer keeps its settings. So Iterum watches it once.
+    app.job("habits_begin", json!({ "name": id(&label, "name") }));
+    assert_eq!(app.ask("habits", json!({}))["on"]["name"], label["name"]);
+    std::thread::sleep(Duration::from_millis(30));
+    let kept = pc.m.roaming().join("Label Works/label-printer/paper.ini");
+    put(kept.clone(), "size=A6");
+    put(pc.m.local().join("Something Busy/state"), "1");
+    app.job("habits_end", json!({}));
+    let seen = app.ask("habits", json!({}))["found"].clone();
+    assert!(app.ask("habits", json!({}))["on"].is_null());
+    let mine = pick(&seen["changes"], "path", |p| p == "Label Works/label-printer").clone();
+    assert_eq!((mine["grade"].as_str(), pick(&seen["changes"], "path", |p| p == "Something Busy")["grade"].as_str()), (Some("likely"), Some("uncertain")));
+    app.ask("habits_keep", json!({ "name": seen["name"], "changes": [mine] }));
+    app.job("scan", json!({}));
+    assert!(pick(&app.ask("found", json!({}))["items"], "id", |n| n == id(&label, "id"))["parts"].to_string().contains("Label Works"));
+    app.job("backup", json!({ "place": place }));
+    assert_eq!(list(&app.ask("look_search", json!({ "place": place, "text": "paper.ini" }))).len(), 1);
+
     // Iterum's own settings to another PC and back.
     let file = s.dir.path().join("own.json");
     app.ask("settings_change", json!({ "with": { "look": { "theme": "night" } } }));

@@ -95,7 +95,7 @@ pub fn run(m: &Machine, o: &Options, ctl: &Control, tell: &(dyn Fn(Tick) + Sync)
             items.push(s);
         }
     }
-    items.extend(apps::scoop(m));
+    items.extend(apps::scoop(m, x.own));
     apps::mark_choco(&mut items, &apps::chocolatey(m));
 
     say("Looking at projects", 0, "", items.len());
@@ -132,7 +132,7 @@ pub fn run(m: &Machine, o: &Options, ctl: &Control, tell: &(dyn Fn(Tick) + Sync)
 
     let known: Vec<PathBuf> = items.iter().map(|i| i.location.clone()).filter(|p| p.components().count() > 1).collect();
     say("Looking for apps without an installer", 0, "", items.len());
-    let mine = apps::standalone(m, &f, &known, &dirs, &x.signals);
+    let mine = apps::standalone(m, &f, &known, &dirs, &x);
     items.extend(mine);
     say("Looking for things people forget", 0, "", items.len());
     items.extend(found);

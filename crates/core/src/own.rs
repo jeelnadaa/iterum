@@ -358,7 +358,7 @@ mod tests {
     fn settings_travel_without_secrets_and_arrive_carefully() {
         let (_a, old) = db();
         change(&old, &json!({ "look": { "theme": "night" }, "from_the_future": { "x": 1 }, "schedules": [{ "id": "s", "place": "p", "on": true }], "choices": { "app:secret-thing": true } })).unwrap();
-        let p = Place { id: "p".into(), name: "Cloud".into(), at: Where::S3(Bucket { endpoint: "https://me:hunter2@s3.example.com".into(), bucket: "b".into(), key_id: "AKIDPLANTED".into(), ..Default::default() }), repo: "aa".into(), volume: String::new(), cloud: String::new(), last_backup: 5, last_verified: 0, last_good: true, seen: vec!["x".into()], remembered: true, imported: false };
+        let p = Place { id: "p".into(), name: "Cloud".into(), at: Where::S3(Bucket { endpoint: "https://me:hunter2@s3.example.com".into(), bucket: "b".into(), key_id: "AKIDPLANTED".into(), ..Default::default() }), repo: "aa".into(), volume: String::new(), cloud: String::new(), last_backup: 5, last_verified: 0, last_good: true, seen: vec!["x".into()], remembered: true, imported: false, add_only: false };
         storage::put(&old, &p).unwrap();
         storage::keep_secret(&old, "p", "Planted-Secret").unwrap();
         let file = export(&old).unwrap();

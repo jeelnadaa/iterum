@@ -4,7 +4,7 @@ import { Btn, Check, Fold, Path, Select, Status, Tabs } from '@/ui/kit'
 import { Icon } from '@/ui/icons'
 import { ask, pickFile, pickFolder } from '../api'
 import { Empty, Learn, Term } from '../parts'
-import { act, doing, toast, useAsk, useDrop, useParams } from '../store'
+import { act, doing, link, to, toast, useAsk, useDrop, useParams } from '../store'
 import type { Found, Item } from '../types'
 import { ago, cap, coverage, groupName, kindIcon, kindName, list, many, returns, shared, size } from '../words'
 
@@ -107,6 +107,7 @@ function Details({ i, f, byId, state, old }: { i: Item; f: Found; byId: Map<stri
       {i.used_by.length > 0 && <p className="note"><b>Needed by</b> {names(i.used_by)}</p>}
       {repo?.known && <p className="note"><b>Git</b> {repo.remotes?.length ? `${repo.branch || 'no branch'}, ${repo.changed + repo.untracked ? many(repo.changed + repo.untracked, 'change') + ' not committed' : 'nothing uncommitted'}, ${repo.unpushed ? many(repo.unpushed, 'commit') + ' not pushed' : 'everything pushed'}` : 'No remote. This is the only copy.'}</p>}
       {i.parts.length > 0 && <Fold title={`What is saved of it (${many(i.parts.length, 'folder')})`}><div className="rows">{i.parts.map((x) => <div className="row" key={x.location + x.path}><Icon n="folder" size={14} /><span><code>{x.path}</code><small>{cap(x.role.replace('_', ' '))}{x.exclude.length ? `. Left out: ${list(x.exclude)}` : ''}</small></span><span className="note num">{size(x.bytes)}</span></div>)}</div></Fold>}
+      {!old && ['app', 'my_app'].includes(i.kind) && i.support !== 'full' && <p className="note">Iterum doesn’t know where this app keeps its settings. <button type="button" className="link" {...link(to('pc/watch', { name: i.name }))}>Find out together</button></p>}
       {!old && <div className="line">
         {app && i.version && <Select label="Which version comes back" value={i.policy} set={(policy) => change({ policy })} options={[['exact', `Exactly ${i.version}`], ['same_line', 'Newest of the same line'], ['latest', 'Newest of all']]} />}
         {i.kind === 'project' && repo?.remotes?.length > 0 && <Select label="How to save it" value={t.mode ?? i.facts?.mode ?? 'full'} set={(mode) => change({ mode })} options={[['full', 'Everything in the folder'], ['reference', 'Its address, and what isn’t pushed']]} />}

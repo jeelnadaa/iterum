@@ -149,6 +149,28 @@ test('a schedule asks Windows to keep the key, and can be taken back', async () 
   await old.press('Remove'); await said(old, 'It won’t run any more'); assert.equal((await old.ask('schedules')).length, 0); quiet(old)
 })
 
+test('Watch mode finds where an unknown app keeps its settings', async () => {
+  const { page } = old, roaming = join(pc.dir, 'old/C/Users/sam/AppData/Roaming')
+  await old.go('pc/watch'); await old.titled('Where does it keep them?')
+  await page.getByLabel('The app').fill('Tidy Notes')
+  await old.work('habits_begin', () => old.press('Start watching')); await old.titled('Open it now.'); await old.shot('watch-on')
+  mkdirSync(join(roaming, 'Tidy Notes/Cache'), { recursive: true }); writeFileSync(join(roaming, 'Tidy Notes/look.json'), '{}'); writeFileSync(join(roaming, 'Tidy Notes/Cache/x'), 'x')
+  await old.work('habits_end', () => old.press('I closed it')); await old.titled('Was it these?')
+  await page.getByText('Likely', { exact: true }).waitFor(); await old.shot('watch-found')
+  await old.press(/^Keep/); await said(old, 'Iterum knows Tidy Notes now')
+  const own = (await old.ask('recipes')).own; assert.equal(own.length, 1); assert.deepEqual(own[0].recipe.capture.map((c) => [c.path, c.exclude]), [['Tidy Notes', ['Cache']]]); quiet(old)
+})
+
+test('a place that only adds is never cleaned up', async () => {
+  const p = (await old.ask('places')).find((x) => JSON.stringify(x.at).includes('stick'))
+  await old.go('settings/storage'); const row = old.page.locator('main .row', { hasText: '\\stick' }).first(); await row.waitFor()
+  if (await row.locator('[aria-expanded=false]').count()) await row.locator('[aria-expanded=false]').click()
+  await old.page.getByRole('switch', { name: 'Only add, never delete' }).click(); await old.page.locator('main button[aria-disabled=true]', { hasText: 'Clean up' }).waitFor()
+  await assert.rejects(old.ask('cleanup', { place: p.id, trash: [] }))
+  assert.equal((await old.work('backup', () => old.ask('backup', { place: p.id }))).state, 'done')
+  await old.page.getByRole('switch', { name: 'Only add, never delete' }).click(); await old.page.locator('main button:not([aria-disabled=true])', { hasText: 'Clean up' }).waitFor(); quiet(old)
+})
+
 test('a template, and a setup for a friend with nothing personal in it', async () => {
   const { page } = old, file = join(pc.dir, 'mine.yaml')
   await old.go('places/templates'); await old.press(/^Developer PC/); await page.getByLabel('Its name').waitFor(); assert.equal((await old.ask('settings')).templates.length, 1)
@@ -217,7 +239,7 @@ test('files come back, and what did not work is told one by one', async () => {
 test('undo takes back what the restore made, and leaves what changed since', async () => {
   const { page } = fresh, note = join(pc.dir, 'new/C/Users/samantha/Desktop/todo.txt')
   writeFileSync(note, 'milk and bread')
-  await fresh.press('Undo this restore'); await page.getByRole('button', { name: 'Take everything back' }).waitFor(); await fresh.shot('undo')
+  await fresh.press('Undo this restore'); await page.getByRole('button', { name: 'Take everything back' }).waitFor(); await page.waitForTimeout(900); await fresh.shot('undo'); assert.deepEqual(await look(page), [])
   await fresh.press('Take everything back')
   assert.match(await fresh.dialog.innerText(), /shop-api/, 'the list is shown once more')
   assert.equal((await fresh.work('undo', () => fresh.press('Take it back', fresh.dialog))).state, 'done')

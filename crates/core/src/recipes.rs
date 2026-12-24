@@ -194,6 +194,22 @@ pub fn parts(m: &Machine, r: &Recipe) -> Vec<Part> {
         .collect()
 }
 
+/// Only the settings, for an app that comes back in its own way: a copied program, or one from Scoop.
+pub fn add_settings(m: &Machine, own: &[Recipe], i: &mut Item) {
+    let Some(r) = find(own, "", &i.name) else { return };
+    let parts = parts(m, r);
+    let keys: Vec<&String> = r.registry.iter().filter(|k| m.key(Hive::User, &k.replace('/', "\\")).is_some()).collect();
+    if parts.is_empty() && keys.is_empty() {
+        return;
+    }
+    i.parts.extend(parts);
+    i.facts["registry"] = serde_json::json!(keys);
+    i.facts["closes"] = serde_json::json!(r.closes);
+    i.facts["recipe"] = serde_json::json!(format!("{} {}", r.id, r.version));
+    i.support = Support::Full;
+    i.limits.extend(r.limits.iter().map(|l| Limit { code: None, text: l.clone() }));
+}
+
 /// Adds everything a recipe knows to an item.
 pub fn apply(m: &Machine, r: &Recipe, i: &mut Item) {
     i.adapter = r.id.clone();

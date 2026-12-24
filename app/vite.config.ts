@@ -10,5 +10,6 @@ export default defineConfig({
   resolve: { alias: { '@': design + '/src' } },
   publicDir: design + '/public',
   server: { port: 4190, strictPort: true, fs: { allow: ['..'] } },
-  build: { target: 'edge120', chunkSizeWarningLimit: 900 },
+  // An older target makes the minifier rewrite light-dark(), and then the status colours are gone.
+  build: { target: 'edge130', cssTarget: 'edge130', chunkSizeWarningLimit: 900 },
 })

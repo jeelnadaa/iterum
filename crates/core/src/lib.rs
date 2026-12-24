@@ -10,6 +10,7 @@ pub mod exec;
 pub mod extras;
 pub mod files;
 pub mod guard;
+pub mod habits;
 pub mod hands;
 pub mod hardware;
 pub mod health;

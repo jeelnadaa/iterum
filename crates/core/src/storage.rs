@@ -64,6 +64,9 @@ pub struct Place {
     /// Taken over from another PC's settings: credentials and a look are needed first.
     #[serde(default)]
     pub imported: bool,
+    /// Nothing is ever deleted there, not even old backups. For storage that keeps every version.
+    #[serde(default)]
+    pub add_only: bool,
 }
 
 pub fn list(db: &Db) -> Result<Vec<Place>> {
@@ -123,11 +126,60 @@ pub fn locate(m: &Machine, p: &Place) -> Option<PathBuf> {
 
 pub fn open_store(db: &Db, m: &Machine, p: &Place) -> Result<Arc<dyn Storage>> {
     let missing = || Error::new(Code::VolumeLocked, format!("“{}” is not connected. Connect it and try again", p.name));
-    Ok(match &p.at {
+    let s: Arc<dyn Storage> = match &p.at {
         Where::Folder { .. } => Arc::new(LocalDir::new(locate(m, p).ok_or_else(missing)?)),
         Where::File { .. } => Arc::new(Archive::open(&locate(m, p).ok_or_else(missing)?)?),
-        Where::S3(b) => Arc::new(S3::new(b, &secret(db, &p.id)?)?),
-    })
+        Where::S3(b) => Arc::new(S3::new(b, &secret(db, &p.id)?, p.add_only)?),
+    };
+    Ok(if p.add_only { Arc::new(AddOnly(s)) } else { s })
+}
+
+/// A place where Iterum only adds. The storage itself has to refuse deleting and keep old versions:
+/// this makes sure that Iterum gets along with that, and never tries.
+pub struct AddOnly(pub Arc<dyn Storage>);
+/// Left in the lock when it can't be deleted.
+const FREE: &[u8] = b"free";
+impl Storage for AddOnly {
+    fn put(&self, name: &str, data: &[u8]) -> Result<()> {
+        self.0.put(name, data)
+    }
+    fn put_new(&self, name: &str, data: &[u8]) -> Result<bool> {
+        if self.0.put_new(name, data)? {
+            return Ok(true);
+        }
+        let free = name == "lock" && self.0.get(name)? == FREE;
+        if free {
+            self.0.put(name, data)?;
+        }
+        Ok(free)
+    }
+    fn get(&self, name: &str) -> Result<Vec<u8>> {
+        self.0.get(name)
+    }
+    fn get_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>> {
+        self.0.get_range(name, offset, len)
+    }
+    fn get_fresh(&self, name: &str) -> Result<Vec<u8>> {
+        self.0.get_fresh(name)
+    }
+    fn list(&self, prefix: &str) -> Result<Vec<(String, u64)>> {
+        self.0.list(prefix)
+    }
+    fn delete(&self, name: &str) -> Result<()> {
+        if name == "lock" { self.0.put(name, FREE) } else { Err(only_adds()) }
+    }
+    fn is_remote(&self) -> bool {
+        self.0.is_remote()
+    }
+    fn free_space(&self) -> Option<u64> {
+        self.0.free_space()
+    }
+    fn describe(&self) -> String {
+        self.0.describe()
+    }
+}
+pub fn only_adds() -> Error {
+    Error::new(Code::PolicyBlocked, "you chose that nothing is ever deleted in this place. You can change that in Settings, Storage")
 }
 
 /// Storage passwords are sealed for this Windows account and never leave this PC.
@@ -185,11 +237,15 @@ pub struct S3 {
     next: Mutex<Instant>,
 }
 impl S3 {
-    pub fn new(b: &Bucket, secret: &str) -> Result<Self> {
+    /// `sums` sends a checksum along, which storage with an object lock insists on.
+    pub fn new(b: &Bucket, secret: &str, sums: bool) -> Result<Self> {
         if b.bucket.is_empty() || b.key_id.is_empty() {
             return Err(Error::new(Code::FormatUnsupported, "a bucket name and an access key are needed"));
         }
         let mut s = AmazonS3Builder::new().with_bucket_name(&b.bucket).with_access_key_id(&b.key_id).with_secret_access_key(secret).with_region(if b.region.is_empty() { "us-east-1" } else { &b.region });
+        if sums {
+            s = s.with_checksum_algorithm(object_store::aws::Checksum::SHA256);
+        }
         if !b.endpoint.is_empty() {
             let local = url::Url::parse(&b.endpoint).ok().and_then(|u| u.host_str().map(|h| h == "localhost" || h.parse::<std::net::IpAddr>().is_ok_and(|i| match i {
                 std::net::IpAddr::V4(i) => i.is_loopback() || i.is_private(),
@@ -301,11 +357,26 @@ mod tests {
         let at = m.volumes[1].mount.join("Backups");
         let r = Repo::init(Arc::new(LocalDir::new(&at)), "p", Kdf::with_cost(Kdf::MIN_MEMORY_KIB, 1)).unwrap().0;
         // In the test the drive root is a temporary folder, so the path is built the same way `X:\…` is.
-        let p = Place { id: "x".into(), name: "Stick".into(), at: Where::Folder { path: r"Q:\Backups".into() }, repo: r.id(), volume: m.volumes[1].volume.identity(), cloud: String::new(), last_backup: 0, last_verified: 0, last_good: false, seen: vec![], remembered: false, imported: false };
+        let p = Place { id: "x".into(), name: "Stick".into(), at: Where::Folder { path: r"Q:\Backups".into() }, repo: r.id(), volume: m.volumes[1].volume.identity(), cloud: String::new(), last_backup: 0, last_verified: 0, last_good: false, seen: vec![], remembered: false, imported: false, add_only: false };
         assert_eq!(locate(&m, &p), Some(at.clone()));
         assert_eq!(locate(&m, &Place { repo: "00".into(), ..p.clone() }), None, "another backup in the same folder is not it");
         m.volumes.pop();
         assert_eq!(open_store(&Db::open(&d.path().join("x.db")).unwrap(), &m, &p).err().unwrap().code, Code::VolumeLocked);
+    }
+
+    #[test]
+    fn a_place_that_only_adds_takes_backup_after_backup() {
+        let d = tempfile::tempdir().unwrap();
+        let s: Arc<dyn Storage> = Arc::new(AddOnly(Arc::new(LocalDir::new(d.path().join("b")))));
+        let r = Arc::new(Repo::init(s.clone(), "p", Kdf::with_cost(Kdf::MIN_MEMORY_KIB, 1)).unwrap().0);
+        for _ in 0..3 {
+            let g = r.write_lock("me").unwrap();
+            assert_eq!(r.write_lock("other").err().unwrap().code, Code::FileInUse);
+            drop(g);
+        }
+        s.put("packs/aa/aabb", b"x").unwrap();
+        assert_eq!(s.delete("packs/aa/aabb").unwrap_err().code, Code::PolicyBlocked);
+        assert_eq!(s.get("packs/aa/aabb").unwrap(), b"x");
     }
 
     #[test]
@@ -325,8 +396,8 @@ mod tests {
     #[test]
     fn unencrypted_addresses_are_refused_outside_the_home_network() {
         let b = |e: &str| Bucket { endpoint: e.into(), bucket: "b".into(), key_id: "k".into(), ..Default::default() };
-        assert!(S3::new(&b("http://storage.example.com"), "s").is_err());
-        assert!(S3::new(&b("http://192.168.1.4:9000"), "s").is_ok() && S3::new(&b("https://storage.example.com"), "s").is_ok());
+        assert!(S3::new(&b("http://storage.example.com"), "s", false).is_err());
+        assert!(S3::new(&b("http://192.168.1.4:9000"), "s", false).is_ok() && S3::new(&b("https://storage.example.com"), "s", true).is_ok());
         let m = Machine::default();
         assert_eq!((cloud_of(&m, Path::new(r"C:\Users\sam\OneDrive - Work\B")), cloud_of(&m, Path::new(r"G:\My Drive\B")), cloud_of(&m, Path::new(r"D:\Megabackups"))), ("OneDrive".into(), "Google Drive".into(), String::new()));
     }

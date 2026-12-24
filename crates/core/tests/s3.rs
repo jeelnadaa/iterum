@@ -29,8 +29,16 @@ fn a_backup_goes_online_and_comes_back() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let b = Bucket { endpoint: format!("http://127.0.0.1:{port}"), bucket: "backups".into(), prefix: "my pc".into(), key_id: "test".into(), ..Default::default() };
-    assert_eq!(S3::new(&b, "wrong").unwrap().list("").unwrap_err().code, Code::AuthRequired);
-    let store: Arc<dyn Storage> = Arc::new(S3::new(&b, "test-secret").unwrap());
+    assert_eq!(S3::new(&b, "wrong", false).unwrap().list("").unwrap_err().code, Code::AuthRequired);
+    // Where nothing is deleted, uploads carry a checksum, and the lock is written over instead.
+    let strict = Bucket { prefix: "strict".into(), ..b.clone() };
+    let only: Arc<dyn Storage> = Arc::new(iterum_core::storage::AddOnly(Arc::new(S3::new(&strict, "test-secret", true).unwrap())));
+    let r = Arc::new(Repo::init(only.clone(), "p", Kdf::with_cost(Kdf::MIN_MEMORY_KIB, 1)).unwrap().0);
+    for _ in 0..2 {
+        drop(r.write_lock("me").unwrap());
+    }
+    assert_eq!(only.delete("config").unwrap_err().code, Code::PolicyBlocked);
+    let store: Arc<dyn Storage> = Arc::new(S3::new(&b, "test-secret", false).unwrap());
     assert!(!Repo::exists(&*store).unwrap());
     let repo = Arc::new(Repo::init(store.clone(), "p", Kdf::with_cost(Kdf::MIN_MEMORY_KIB, 1)).unwrap().0);
     assert!(Repo::init(store.clone(), "q", Kdf::with_cost(Kdf::MIN_MEMORY_KIB, 1)).is_err(), "an existing backup is never replaced");
