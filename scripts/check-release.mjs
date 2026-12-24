@@ -58,7 +58,8 @@ if (before) {
   const latest = JSON.parse(readFileSync(join(dir, 'latest.json'), 'utf8')), list = join(temp, 'latest.json')
   latest.platforms['windows-x86_64'].url = `http://127.0.0.1:${server.address().port}/Iterum-setup.exe`
   writeFileSync(list, JSON.stringify(latest))
-  const start = (data) => spawn(join(at, 'iterum.exe'), ['--hidden'], { env: { ...process.env, ITERUM_UPDATES: list, ITERUM_DATA: join(temp, data) }, stdio: 'ignore' })
+  // The installer starts the new version afresh as the person who is signed in: it keeps the arguments, not the environment.
+  const start = (data) => spawn(join(at, 'iterum.exe'), ['--hidden', '--data', join(temp, data)], { env: { ...process.env, ITERUM_UPDATES: list }, stdio: 'ignore' })
 
   const p = start('refuses')
   await until('downloading', 120, () => asked > 0); await sleep(45000)
@@ -70,6 +71,7 @@ if (before) {
   works(version)
   const running = () => spawnSync('tasklist', ['/fi', 'imagename eq iterum.exe', '/nh']).stdout.toString().match(/iterum\.exe\s+(\d+)/)?.[1]
   await until('starting again', 60, () => running()); await until('the first start', 90, () => !existsSync(join(temp, 'takes/updates/installing.json')))
+    .catch((e) => { console.log(execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='iterum.exe'\" | Format-List CommandLine, CreationDate"]).toString()); throw e })
   spawnSync('taskkill', ['/f', '/pid', running()]); server.close(); say(`${old} updates itself to ${version} and starts again`)
 } else console.log('– there is no earlier release, so updating is not checked this time')
 if (process.env.ITERUM_KEEP_INSTALLED !== 'yes') { await remove(); say('it removes itself') }
