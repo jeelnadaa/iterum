@@ -262,7 +262,7 @@ pub fn compare(old: &Hardware, new: &Hardware, items: &[Item]) -> Comparison {
     let mut c = Comparison::default();
     let names = |f: &dyn Fn(&Item) -> bool| items.iter().filter(|i| i.selected && f(i)).map(|i| i.name.clone()).collect::<Vec<_>>();
     let virtual_ones = |i: &Item| matches!(i.fact("tool"), "docker" | "podman" | "virtualbox" | "vmware") || i.kind == crate::items::Kind::Wsl || i.adapter == "core.docker";
-    if !old.arch.is_empty() {
+    if !old.arch.is_empty() && !new.arch.is_empty() {
         let same = old.arch == new.arch;
         c.parts.push(Part { part: "Processor type".into(), result: if same { Match::Same } else { Match::Different }, was: old.arch.clone(), now: new.arch.clone(), effect: if same { String::new() } else { "Drivers, some apps, compilers and virtual machines are made for one type.".into() }, items: if same { vec![] } else { names(&|i| i.arch == old.arch && !i.arch.is_empty()) } });
     }

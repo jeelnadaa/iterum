@@ -5,7 +5,8 @@ use crate::env::Environment;
 use crate::hands::{Hands, text};
 use crate::hardware::{self, Hardware};
 use crate::items::*;
-use crate::machine::{Drive, Machine};
+use crate::machine::{Drive, Machine, below, starts_with};
+use crate::places::Moves;
 use crate::recipes::Recipe;
 use crate::{install, regs, scan, tools};
 use iterum_format::{Code, Error, Repo, Result, Snapshot, now};
@@ -48,6 +49,18 @@ pub struct Manifest {
 impl Manifest {
     pub fn item(&self, id: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.id == id)
+    }
+    /// A path as the old PC wrote it. In a rescue its drive was looked at from somewhere else.
+    pub fn shown(&self, p: &Path) -> String {
+        match self.volumes.iter().filter(|d| starts_with(p, &d.mount)).max_by_key(|d| d.mount.as_os_str().len()) {
+            Some(d) => format!(r"{}\{}", d.volume.letter, below(p, &d.mount).display()),
+            None => p.display().to_string(),
+        }
+    }
+    /// Remembers where something went, under both ways its old path may be written.
+    pub fn moved(&self, all: &mut Moves, old: &Path, new: &Path) {
+        all.add(&old.to_string_lossy(), new);
+        all.add(&self.shown(old), new);
     }
 }
 
@@ -208,7 +221,7 @@ pub fn run(repo: &Arc<Repo>, x: Input, ctl: &Control, tell: &(dyn Fn(&Progress) 
         time: now(),
         computer: x.m.computer.clone(),
         user: x.m.user.clone(),
-        sid: if x.m.live { crate::win::my_sid().unwrap_or_default() } else { String::new() },
+        sid: x.m.sid.clone(),
         windows: x.m.windows.clone(),
         build: x.m.build,
         arch: x.m.arch.clone(),

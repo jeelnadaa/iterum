@@ -23,12 +23,13 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_yaml_ng = "0.10.0"
+sha2 = "0.11.3"
 tempfile = "3.27.0"
 time = "0.3.55"
 tokio = { version = "1.55.0", features = ["rt-multi-thread"] }
 ureq = { version = "3.6.0", features = ["json"] }
 url = "2.5.9"
-windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_System_Ioctl", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Registry", "Win32_System_RestartManager", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Environment", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Graphics_Gdi", "Win32_System_Pipes", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_UI_Input_KeyboardAndMouse", "Management_Deployment", "ApplicationModel", "Foundation_Collections"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_System_Ioctl", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Registry", "Win32_System_RestartManager", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Environment", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Graphics_Gdi", "Win32_System_Pipes", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_UI_Input_KeyboardAndMouse", "Management_Deployment", "ApplicationModel", "Foundation_Collections", "Networking_Connectivity", "Win32_System_Time"] }
 winreg = "0.56.0"
 zeroize = "1.9.2"
 

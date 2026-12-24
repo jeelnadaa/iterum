@@ -3,6 +3,7 @@
 
 use crate::admin::{Channel, Op, perform};
 use crate::machine::Machine;
+use crate::web;
 use crate::win::{self, Ran};
 use iterum_format::{Code, Error, Result};
 use serde_json::Value;
@@ -23,6 +24,14 @@ pub trait Hands: Send + Sync {
     fn machine(&self) -> Machine;
     /// Opens a page, folder or settings screen for the person.
     fn open(&self, what: &str) -> Result<()>;
+    /// Reads a page of text from the internet.
+    fn get(&self, _url: &str) -> Result<String> {
+        Err(Error::new(Code::NetworkUnavailable, "there is no internet here"))
+    }
+    /// Downloads a file.
+    fn fetch(&self, _url: &str, _to: &Path, _tell: &dyn Fn(u64) -> Result<()>) -> Result<()> {
+        Err(Error::new(Code::NetworkUnavailable, "there is no internet here"))
+    }
     /// Names of running programs, in small letters.
     fn running(&self) -> Vec<String> {
         vec![]
@@ -81,6 +90,12 @@ impl Hands for Here {
     }
     fn open(&self, what: &str) -> Result<()> {
         win::open(what)
+    }
+    fn get(&self, url: &str) -> Result<String> {
+        web::text(url)
+    }
+    fn fetch(&self, url: &str, to: &Path, tell: &dyn Fn(u64) -> Result<()>) -> Result<()> {
+        web::save(url, to, tell)
     }
     fn running(&self) -> Vec<String> {
         win::running()

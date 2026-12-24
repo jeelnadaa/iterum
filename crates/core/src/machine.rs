@@ -27,6 +27,8 @@ pub enum Hive {
 pub struct Machine {
     pub computer: String,
     pub user: String,
+    /// The account's own identity, for permission lists.
+    pub sid: String,
     pub windows: String,
     pub build: u32,
     pub arch: String,
@@ -35,18 +37,10 @@ pub struct Machine {
     pub volumes: Vec<Drive>,
     /// Set for a made-up PC: a key below `HKCU` that stands in for the whole registry.
     pub registry: Option<String>,
-    /// Set in rescue mode: copies of the old registry files.
-    pub hives: Option<Hives>,
+    /// Set in rescue mode: a private file with the old registry.
+    pub hives: Option<PathBuf>,
     /// Programs may be asked for their version, and package tools for their lists.
     pub live: bool,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Hives {
-    pub user: PathBuf,
-    pub software: PathBuf,
-    pub system: PathBuf,
 }
 
 /// A drive and where it can be reached.
@@ -58,6 +52,16 @@ pub struct Drive {
     pub mount: PathBuf,
 }
 
+static OPEN: std::sync::Mutex<Vec<(PathBuf, RegKey)>> = std::sync::Mutex::new(vec![]);
+/// Closes the old registry of a rescue and deletes the private file.
+pub fn close_hives(file: &Path) {
+    OPEN.lock().unwrap_or_else(|e| e.into_inner()).retain(|o| o.0 != file);
+    let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    for e in file.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&name)) {
+        let _ = std::fs::remove_file(e.path());
+    }
+}
+
 impl Machine {
     pub fn here() -> Self {
         let mut m = Self {
@@ -65,6 +69,7 @@ impl Machine {
             user: std::env::var("USERNAME").unwrap_or_default(),
             arch: std::env::consts::ARCH.replace("x86_64", "x64").replace("aarch64", "arm64"),
             memory: win::total_memory(),
+            sid: win::my_sid().unwrap_or_default(),
             folders: win::KNOWN.iter().filter_map(|(n, _, id)| Some((n.to_string(), win::known_folder(id)?))).collect(),
             volumes: win::volumes().into_iter().map(|v| Drive { mount: v.root(), volume: v }).collect(),
             live: true,
@@ -151,26 +156,22 @@ impl Machine {
         self.key_with(hive, path, KEY_READ).ok()
     }
     pub fn key_with(&self, hive: Hive, path: &str, rights: u32) -> std::io::Result<RegKey> {
-        if let Some(h) = &self.hives {
-            return match hive {
-                Hive::User => RegKey::load_app_key(&h.user, false)?.open_subkey(path),
-                Hive::Software => RegKey::load_app_key(&h.software, false)?.open_subkey(path),
-                Hive::Software32 => RegKey::load_app_key(&h.software, false)?.open_subkey(format!(r"WOW6432Node\{path}")),
-                Hive::System => {
-                    // The link named CurrentControlSet only exists while Windows runs.
-                    let k = RegKey::load_app_key(&h.system, false)?;
-                    let n: u32 = k.open_subkey("Select")?.get_value("Current").unwrap_or(1);
-                    k.open_subkey(format!(r"ControlSet{n:03}\{path}"))
-                }
-            };
+        let part = match hive {
+            Hive::User => "User",
+            Hive::Software => "Software",
+            Hive::Software32 => r"Software\WOW6432Node",
+            Hive::System => "System",
+        };
+        if let Some(f) = &self.hives {
+            // Loading the file takes a moment, so it stays open.
+            let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+            if !open.iter().any(|o| o.0 == *f) {
+                open.push((f.clone(), RegKey::load_app_key(f, false)?));
+            }
+            let k = &open.iter().find(|o| o.0 == *f).expect("added above").1;
+            return k.open_subkey_with_flags(format!(r"{part}\{path}"), KEY_READ);
         }
         if let Some(fake) = &self.registry {
-            let part = match hive {
-                Hive::User => "User",
-                Hive::Software => "Software",
-                Hive::Software32 => r"Software\WOW6432Node",
-                Hive::System => "System",
-            };
             let k = RegKey::predef(HKEY_CURRENT_USER);
             let p = format!(r"{fake}\{part}\{path}");
             return if rights & KEY_WRITE & !KEY_READ != 0 { k.create_subkey(p).map(|x| x.0) } else { k.open_subkey(p) };

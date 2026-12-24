@@ -12,6 +12,7 @@ use crate::places::{self, Moves, Resolved, Sure, Template, Wanted};
 use crate::{prefs, tools};
 use crate::projects::Repository;
 use crate::save::Manifest;
+use crate::web::Release;
 use crate::win::Volume;
 use iterum_format::repo::Root;
 use iterum_format::{Code, Result, Snapshot, crypto};
@@ -76,6 +77,8 @@ pub enum Action {
     Install { package: Package, #[serde(default)] policy: Policy },
     /// An installer from the backup: its location, file and hash.
     Setup { location: String, saved: install::Saved, folder: Option<PathBuf> },
+    /// A file of a GitHub release. The copy in the backup steps in when GitHub does not have it.
+    Release { release: Release, saved: Option<(String, install::Saved)>, folder: Option<PathBuf> },
     /// `to` is where the thing itself goes, file or folder.
     Files { location: String, path: String, to: PathBuf, #[serde(default)] choices: Choices },
     /// Old paths inside a settings file that belongs to a known app.
@@ -279,10 +282,7 @@ impl Maker<'_> {
     }
     /// A path as the old PC wrote it. In rescue mode its drive was looked at from somewhere else.
     fn shown(&self, p: &Path) -> String {
-        match self.x.manifest.volumes.iter().filter(|d| starts_with(p, &d.mount)).max_by_key(|d| d.mount.as_os_str().len()) {
-            Some(d) => format!(r"{}\{}", d.volume.letter, crate::machine::below(p, &d.mount).display()),
-            None => p.display().to_string(),
-        }
+        self.x.manifest.shown(p)
     }
     fn place(&self, location: &str, rel: &str) -> Option<PathBuf> {
         let key = if rel.is_empty() { location.to_string() } else { format!("{location}/{rel}") };
@@ -302,7 +302,7 @@ impl Maker<'_> {
         // The account's own folders come first: most old paths lie below them.
         for (n, p) in &old.folders {
             if let Some(now) = self.x.m.folder(n) {
-                self.p.moves.add(&p.to_string_lossy(), now);
+                old.moved(&mut self.p.moves, p, now);
             }
         }
         for i in list {
@@ -341,10 +341,10 @@ impl Maker<'_> {
                     None => places::resolve(self.x.m, &w, &self.r.destinations, &self.r.template),
                 };
                 if let Some(now) = &r.now {
-                    self.p.moves.add(&original.to_string_lossy(), now);
+                    old.moved(&mut self.p.moves, &original, now);
                 } else if !r.options.is_empty() && self.r.mode == Mode::Automatic && !r.how.contains("drives have such") && r.options.len() == 1 {
                     // One sensible place is no question.
-                    self.p.moves.add(&original.to_string_lossy(), &r.options[0].path);
+                    old.moved(&mut self.p.moves, &original, &r.options[0].path);
                 }
                 if r.now.is_none() {
                     self.p.questions.push(Question { kind: "place".into(), about: r.id.clone(), name: r.name.clone(), text: format!("Where should it go? It was at {}. {}", r.was, r.how), options: r.options.clone(), bytes: w.bytes, ..Default::default() });
@@ -410,6 +410,24 @@ impl Maker<'_> {
                 }
                 Some(Package { by: "winget".into(), id: t.package(&i.version), folder: folder.clone(), machine, ..Default::default() })
             });
+            if by_package.is_none() && i.source.kind == "github" && (i.kind == Kind::App || saved.is_some()) && !self.r.saved_installers.contains(&i.id) {
+                let release = Release { repo: i.source.id.clone(), release: if policy == Policy::Latest { String::new() } else { i.source.release.clone() }, file: if i.source.file.is_empty() { saved.as_ref().map(|s| s.1.file.clone()).unwrap_or_default() } else { i.source.file.clone() } };
+                let about = saved.as_ref().map_or(format!("github:{}", release.repo), |s| s.1.hash.clone());
+                let signed = saved.as_ref().is_some_and(|s| s.1.signer.is_some());
+                if release.check().is_ok() {
+                    if !(signed || i.trusted || self.r.trusted.contains(&about)) {
+                        self.p.questions.push(Question { kind: "installer".into(), about, name: i.name.clone(), text: format!("“{}” comes from github.com/{}. Windows may not be able to say who made it. Run it only if you trust this project.", i.name, release.repo), ..Default::default() });
+                    }
+                    let detail = format!("{} from github.com/{}", if release.release.is_empty() { "Newest version" } else { &release.release }, release.repo);
+                    if saved.is_none() && release.file.is_empty() {
+                        notes.push(Limit { code: None, text: "Iterum picks the installer that fits this PC.".into() });
+                    }
+                    let st = self.step(id.clone(), i, Action::Release { release, saved, folder }, Undo::B);
+                    (st.admin, st.detail, st.bytes, st.notes) = (machine, detail, i.bytes, notes);
+                    self.installs.insert(i.id.clone(), id);
+                    continue;
+                }
+            }
             if let (Some((location, s)), true) = (&saved, self.r.saved_installers.contains(&i.id) || by_package.is_none()) {
                 let quiet = !matches!(s.kind, install::InstallerKind::Other | install::InstallerKind::Msix);
                 let trusted = s.signer.is_some() || i.trusted || self.r.trusted.contains(&s.hash);
@@ -574,7 +592,7 @@ impl Maker<'_> {
         if now.is_none() {
             self.p.questions.push(Question { kind: "place".into(), about: i.id.clone(), name: i.name.clone(), text: format!("Where should it go? It was at {}. {}", res.was, res.how), options: res.options.clone(), bytes: i.bytes, ..Default::default() });
         } else if let Some(p) = &now {
-            self.p.moves.add(&original, p);
+            self.x.manifest.moved(&mut self.p.moves, Path::new(&original), p);
         }
         self.p.places.push(res);
         let to = now?;
@@ -652,7 +670,7 @@ impl Maker<'_> {
         // Programs that are here already have their own place.
         for (o, p) in self.x.manifest.items.iter().filter_map(|o| Some((o, self.x.present.get(&o.id)?))) {
             if o.location.components().count() > 2 && p.location.components().count() > 2 {
-                moves.add(&o.location.to_string_lossy(), &p.location);
+                self.x.manifest.moved(&mut moves, &o.location, &p.location);
             }
         }
         let mut changes = env::merge(self.x.m, old, &|s| moves.value(s));
@@ -676,7 +694,7 @@ impl Maker<'_> {
             let python = matches!(c, Change::Set { name, .. } if name.eq_ignore_ascii_case("PYTHONHOME") || name.eq_ignore_ascii_case("PYTHONPATH")) && self.r.mode != Mode::Manual;
             !python && !self.r.without_variables.contains(&key)
         });
-        let after: Vec<String> = self.p.steps.iter().filter(|s| matches!(s.action, Action::Install { .. } | Action::Setup { .. } | Action::Files { .. } | Action::Clone { .. })).map(|s| s.id.clone()).collect();
+        let after: Vec<String> = self.p.steps.iter().filter(|s| matches!(s.action, Action::Install { .. } | Action::Setup { .. } | Action::Release { .. } | Action::Files { .. } | Action::Clone { .. })).map(|s| s.id.clone()).collect();
         let secrets = old.variables.iter().filter(|v| v.secret).count() as u64;
         for scope in [env::USER, env::MACHINE] {
             let c: Vec<Change> = changes.iter().filter(|c| c.scope() == scope).cloned().collect();
@@ -767,7 +785,7 @@ impl Maker<'_> {
         let rank = |s: &Step| match s.action {
             Action::Driver { .. } => 0,
             Action::Settings { .. } | Action::Feature { .. } => 1,
-            Action::Install { .. } | Action::Setup { .. } => 2,
+            Action::Install { .. } | Action::Setup { .. } | Action::Release { .. } => 2,
             Action::Files { .. } | Action::Registry { .. } | Action::Paths { .. } | Action::Fonts { .. } | Action::Clone { .. } => 3,
             Action::Packages { .. } | Action::Environment { .. } | Action::Wsl { .. } | Action::Volume { .. } => 4,
             Action::Variables { .. } => 5,
@@ -825,13 +843,13 @@ impl Maker<'_> {
             let at = match &s.action {
                 Action::Files { to, .. } | Action::Clone { to, .. } | Action::Wsl { to, .. } => Some(to.clone()),
                 Action::Install { package, .. } => package.folder.clone(),
-                Action::Setup { folder, .. } => folder.clone(),
+                Action::Setup { folder, .. } | Action::Release { folder, .. } => folder.clone(),
                 _ => None,
             };
             let l = at.as_deref().and_then(|p| self.x.m.drive_of(p)).map_or(windows.clone(), |d| d.volume.letter.clone());
             let e = need.entry(l).or_default();
             e.0 += s.bytes;
-            if matches!(s.action, Action::Install { .. } | Action::Setup { .. }) {
+            if matches!(s.action, Action::Install { .. } | Action::Setup { .. } | Action::Release { .. }) {
                 largest = largest.max(s.bytes);
             }
         }

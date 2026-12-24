@@ -38,6 +38,10 @@ fn is_name(s: &str) -> bool {
     static R: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^@?[A-Za-z0-9_][A-Za-z0-9._+~:/@-]{0,213}$").expect("valid"));
     R.is_match(s) && !s.contains("..") && !s.contains("//")
 }
+/// A plain name from a public catalogue, without an address or a folder.
+pub fn public_name(s: &str) -> bool {
+    is_name(s) && !s.contains([':', '~'])
+}
 fn is_version(s: &str) -> bool {
     s.is_empty() || (s.len() < 80 && s.starts_with(|c: char| c.is_ascii_alphanumeric()) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+' | '_' | '!')))
 }

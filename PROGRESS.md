@@ -48,17 +48,18 @@ There has been no independent security review. Treat everything as experimental,
 | --- | --- | --- |
 | Hardware and drivers | In progress | Reading is done. Adding a driver is not tested on real Windows. |
 | Browsers, game saves, notes, Windows settings | Implemented | |
-| Password capture for Chromium browsers | Planned | |
+| Password transfer for Chromium browsers | Implemented | Tested with a planted file. Not tried with a real browser yet. |
 | WSL and Docker volumes | In progress | Not tested on real Windows. |
-| Health check, ready-to-wipe check, Reset USB | Planned | |
-| Rescue mode | Planned | |
+| Health check, ready-to-wipe check, Reset USB | Implemented | Engine only. |
+| Installers from GitHub releases | Implemented | Downloads are checked against GitHub’s own hashes, on real releases too. |
+| Rescue mode | Implemented | Tested with real registry files on a made-up old disk. |
 
 ## Phase 4: Polishing
 
 | Feature | State | Notes |
 | --- | --- | --- |
-| Schedules and backup warnings | Planned | |
+| Schedules and backup warnings | In progress | The rules are written. |
 | Command line | Planned | |
-| Compare backups, look inside, find a file | Planned | |
-| Share my setup, templates | In progress | Templates work in the engine. |
-| Iterum's own settings in a backup | Planned | |
+| Compare backups, look inside, find a file | Implemented | |
+| Share my setup, templates | Implemented | |
+| Iterum's own settings in a backup | Implemented | |

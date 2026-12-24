@@ -83,6 +83,7 @@ impl<'a> Shop<'a> {
                     let at = pf.join("Eclipse Adoptium").join(format!("jdk-{version}"));
                     put(at.join("release"), format!("IMPLEMENTOR=\"Eclipse Adoptium\"\nJAVA_VERSION=\"{version}\"\n"));
                     put(at.join("bin/javac.exe"), "MZ");
+                    put(at.join("bin/java.exe"), "MZ");
                     pc.app("Machine", &id, &[("DisplayName", "Eclipse Temurin JDK"), ("DisplayVersion", &version), ("InstallLocation", &s(&at))]);
                 } else if id.starts_with("OpenJS") {
                     put(pf.join("nodejs/node.exe"), "MZ");

@@ -10,7 +10,7 @@ use crate::env::{self, Change};
 use crate::hands::{Hands, text as words};
 use crate::install::{self, Answer, InstallerKind, Package, Present};
 use crate::items::*;
-use crate::machine::{Hive, Machine, same_path};
+use crate::machine::{Hive, Machine, same_path, starts_with};
 use crate::packages::{self, Pack};
 use crate::places::Moves;
 use crate::plan::{Action, Plan, Step};
@@ -18,6 +18,7 @@ use crate::projects::{self, Repository};
 use crate::quarantine::{Held, Quarantine};
 use crate::save::Manifest;
 use crate::traces::{self, Marks, Trace};
+use crate::web::{self, Release};
 use crate::{admin::Op, files, guard, hardware, prefs, regs, save, tasks, tools, win};
 use iterum_format::repo::Root;
 use iterum_format::{Code, Error, Repo, Result, Snapshot, crypto, now};
@@ -340,6 +341,38 @@ pub fn skip(db: &Db, run: &str, step: &str) -> Result<()> {
     let _ = tasks::set(db, &format!("{run}:{step}"), "skipped", None);
     put(db, run, &r)
 }
+/// Does a finished step once more, for something that broke later. Files that are gone come back;
+/// `broken` is one that is there but cannot be used, and is set aside first.
+pub fn reopen(db: &Db, q: &Quarantine, run: &str, step: &str, broken: Option<&Path>) -> Result<()> {
+    let mut r = one(db, run, step)?;
+    if r.state.busy() {
+        return Err(Error::new(Code::PreexistingItem, "it is being done right now"));
+    }
+    if let Action::Files { to, .. } = &r.step.action {
+        // The saved file names the old folders again, so those are put right once more, too.
+        for mut p in rows(db, run)?.into_iter().filter(|p| matches!(&p.step.action, Action::Paths { file } if starts_with(file, to)) && p.state.worked()) {
+            (p.state, p.message) = (Pending, String::new());
+            put(db, run, &p)?;
+        }
+        let all: Vec<(i64, PathBuf)> = {
+            let c = db.lock();
+            let mut s = sql(c.prepare("select seq, target from files where run = ?1 and step = ?2 and state = 'done' and action <> 'folder'"))?;
+            let x = sql(s.query_map([run, step], |r| Ok((r.get(0)?, PathBuf::from(r.get::<_, String>(1)?)))))?;
+            sql(x.collect())?
+        };
+        if let Some(b) = broken {
+            if !all.iter().any(|a| same_path(&a.1, b)) {
+                return Err(Error::new(Code::PolicyBlocked, "that file is not part of this step"));
+            }
+            q.take(b, "it could not be read any more", Some(run))?;
+        }
+        for (seq, _) in all.iter().filter(|a| std::fs::symlink_metadata(win::verbatim(&a.1)).is_err()) {
+            sql(db.lock().execute("update files set state = 'intent' where run = ?1 and step = ?2 and seq = ?3", rusqlite::params![run, step, seq]))?;
+        }
+    }
+    (r.state, r.code, r.message) = (Pending, None, String::new());
+    put(db, run, &r)
+}
 /// Keeps an outcome that is not perfect. It stays in the report.
 pub fn accept(db: &Db, run: &str, step: &str) -> Result<()> {
     let mut r = one(db, run, step)?;
@@ -354,12 +387,12 @@ pub fn change(db: &Db, run: &str, step: &str, o: &Other) -> Result<()> {
     let mut r = one(db, run, step)?;
     let no = || Error::new(Code::DestinationUnsupported, "that does not fit this step");
     match (o, &mut r.step.action) {
-        (Other::Package { package: new }, a @ (Action::Install { .. } | Action::Person { .. } | Action::Setup { .. })) => {
+        (Other::Package { package: new }, a @ (Action::Install { .. } | Action::Person { .. } | Action::Setup { .. } | Action::Release { .. })) => {
             new.check()?;
             *a = Action::Install { package: new.clone(), policy: Policy::Latest };
             (r.step.help, r.step.admin) = (1, new.machine);
         }
-        (Other::Saved { location, saved }, a @ (Action::Install { .. } | Action::Person { .. })) => {
+        (Other::Saved { location, saved }, a @ (Action::Install { .. } | Action::Person { .. } | Action::Release { .. })) => {
             *a = Action::Setup { location: location.clone(), saved: saved.clone(), folder: None };
             r.step.help = if matches!(saved.kind, InstallerKind::Other | InstallerKind::Msix) { 2 } else { 1 };
         }
@@ -371,7 +404,7 @@ pub fn change(db: &Db, run: &str, step: &str, o: &Other) -> Result<()> {
             package.folder = new.clone();
             package.check()?;
         }
-        (Other::Folder { to: new }, Action::Setup { folder, .. }) => *folder = new.clone(),
+        (Other::Folder { to: new }, Action::Setup { folder, .. } | Action::Release { folder, .. }) => *folder = new.clone(),
         (Other::Folder { to: Some(new) }, Action::Files { to, .. } | Action::Clone { to, .. } | Action::Wsl { to, .. }) if matches!(r.back, Back::Nothing) => *to = new.clone(),
         _ => return Err(no()),
     }
@@ -545,7 +578,7 @@ impl Runner<'_> {
         for r in rows(self.db, run)?.iter().filter(|r| r.state.worked()) {
             let (Some(i), Some(now)) = (self.manifest.item(&r.step.item), r.result["location"].as_str()) else { continue };
             if i.location.components().count() > 2 && Path::new(now).components().count() > 2 {
-                m.add(&i.location.to_string_lossy(), Path::new(now));
+                self.manifest.moved(&mut m, &i.location, Path::new(now));
             }
         }
         Ok(m)
@@ -564,6 +597,7 @@ impl Runner<'_> {
         match r.step.action.clone() {
             Action::Install { package, policy } => self.install(run, r, &i, &package, policy, log),
             Action::Setup { location, saved, folder } => self.setup(run, r, &i, &location, &saved, folder.as_deref(), log),
+            Action::Release { release, saved, folder } => self.release(run, r, &i, &release, saved.as_ref(), folder.as_deref(), log),
             Action::Files { location, path, to, choices } => self.files(moves, run, r, &location, &path, &to, &choices),
             Action::Paths { file } => self.paths(moves, run, r, &file),
             Action::Registry { key } => {
@@ -763,6 +797,47 @@ impl Runner<'_> {
             return if matches!(r.back, Back::Installed { .. }) { self.arrived(run, r, i, folder, Answer::default()) } else { Ok(End::new(Done, format!("Already on this PC, version {}.", p.version))) };
         }
         self.mark(run, r, None, here)?;
+        self.saved_setup(run, r, i, location, saved, folder, log)
+    }
+    /// The same file from GitHub, or the copy in the backup when GitHub does not have it any more.
+    #[allow(clippy::too_many_arguments)]
+    fn release(&self, run: &str, r: &mut Row, i: &Item, release: &Release, saved: Option<&(String, install::Saved)>, folder: Option<&Path>, log: &mut String) -> Result<End> {
+        let here = install::present(&self.hands.machine(), self.hands, i, i.policy);
+        if let Some(p) = here.as_ref().filter(|p| install::good_enough(i, i.policy, p)) {
+            return if matches!(r.back, Back::Installed { .. }) { self.arrived(run, r, i, folder, Answer::default()) } else { Ok(End::new(Done, format!("Already on this PC, version {}.", p.version))) };
+        }
+        self.mark(run, r, None, here)?;
+        self.phase(run, r, Preparing)?;
+        let dir = Staging(self.data.join("staging").join(format!("{run}-{}", tag(&r.step.id))));
+        let _ = std::fs::remove_dir_all(win::verbatim(&dir.0));
+        std::fs::create_dir_all(&dir.0)?;
+        let got = release.find(self.hands).and_then(|a| {
+            log.push_str(&format!("{} {} from github.com/{}\n", a.name, a.release, release.repo));
+            let f = web::fetch(self.hands, &a, &dir.0, &|n| {
+                self.say(run, r, n, a.size, &a.name);
+                self.ctl.check()
+            })?;
+            let now = install::describe(&f, &a.release)?;
+            // One release never changes. If its file did, somebody replaced it.
+            if let Some((_, s)) = saved.filter(|s| !release.release.is_empty() && s.1.file == a.name && s.1.hash != now.hash) {
+                return Err(Error::new(Code::SourceUntrusted, format!("{} on GitHub is no longer the file you had", s.file)));
+            }
+            if let Some((_, s)) = saved.filter(|s| s.1.signer.is_some() && s.1.signer != now.signer) {
+                return Err(Error::new(Code::SourceUntrusted, format!("{} on GitHub is not signed by the same maker any more", s.file)));
+            }
+            Ok((f, now))
+        });
+        match (got, saved) {
+            (Ok((f, now)), _) => self.start_setup(run, r, i, &f, &now, folder, log),
+            (Err(e), Some((location, s))) if !self.ctl.is_stopped() => {
+                log.push_str(&format!("GitHub: {}. Using the copy in the backup.\n", e.message));
+                self.saved_setup(run, r, i, location, s, folder, log)
+            }
+            (Err(e), _) => Err(e),
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn saved_setup(&self, run: &str, r: &mut Row, i: &Item, location: &str, saved: &install::Saved, folder: Option<&Path>, log: &mut String) -> Result<End> {
         let (_keep, file) = self.unpack(run, r, location)?;
         let now = install::describe(&file, &saved.version)?;
         if now.hash != saved.hash || now.kind != saved.kind {
@@ -771,12 +846,16 @@ impl Runner<'_> {
         if saved.signer.is_some() && now.signer != saved.signer {
             return Err(Error::new(Code::SourceUntrusted, "Windows no longer accepts the signature of this installer, so it was not started"));
         }
+        self.start_setup(run, r, i, &file, saved, folder, log)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn start_setup(&self, run: &str, r: &mut Row, i: &Item, file: &Path, saved: &install::Saved, folder: Option<&Path>, log: &mut String) -> Result<End> {
         self.phase(run, r, Running)?;
         let enough = || install::present(&self.hands.machine(), self.hands, i, Policy::Latest).is_some();
-        let quiet = install::silent_args(saved.kind, &file, folder);
+        let quiet = install::silent_args(saved.kind, file, folder);
         let code = match quiet {
             Some(_) if r.step.admin => {
-                let v = self.hands.admin(&Op::Setup { path: file.clone(), hash: saved.hash.clone(), kind: saved.kind, folder: folder.map(Into::into) })?;
+                let v = self.hands.admin(&Op::Setup { path: file.into(), hash: saved.hash.clone(), kind: saved.kind, folder: folder.map(Into::into) })?;
                 v["code"].as_i64().unwrap_or(-1) as i32
             }
             Some((exe, args)) => self.hands.install(&exe, &args, Duration::from_secs(3600), &enough)?.code,
@@ -786,7 +865,7 @@ impl Runner<'_> {
                 0
             }
             // No known quiet mode: it opens as if the person had started it.
-            None => self.hands.install(&file, &[], Duration::from_secs(3600), &enough)?.code,
+            None => self.hands.install(file, &[], Duration::from_secs(3600), &enough)?.code,
         };
         log.push_str(&format!("{} ended with code {code}\n", saved.file));
         self.arrived(run, r, i, folder, install::setup_answer(code))
@@ -1119,7 +1198,7 @@ impl Runner<'_> {
         }
         let i = self.item(&r)?;
         let looks = match &r.step.action {
-            Action::Install { .. } | Action::Setup { .. } => true,
+            Action::Install { .. } | Action::Setup { .. } | Action::Release { .. } => true,
             Action::Person { kind, .. } => kind == "install",
             _ => false,
         };

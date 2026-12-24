@@ -430,6 +430,21 @@ pub fn idle_seconds() -> u64 {
     unsafe { if GetLastInputInfo(&mut i).as_bool() { (GetTickCount().wrapping_sub(i.dwTime) / 1000) as u64 } else { 0 } }
 }
 
+/// Seconds that this PC's clock is ahead of UTC.
+pub fn ahead_of_utc() -> i64 {
+    use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    let mut t = TIME_ZONE_INFORMATION::default();
+    let summer = unsafe { GetTimeZoneInformation(&mut t) } == 2;
+    -60 * (t.Bias + if summer { t.DaylightBias } else { t.StandardBias }) as i64
+}
+/// Windows treats the connection as one with a data limit. Unknown counts as unlimited.
+pub fn is_metered() -> bool {
+    use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
+    com();
+    let cost = || NetworkInformation::GetInternetConnectionProfile()?.GetConnectionCost()?.NetworkCostType();
+    cost().is_ok_and(|c| c == NetworkCostType::Fixed || c == NetworkCostType::Variable)
+}
+
 /// Keeps the PC from falling asleep during a run. Undone when dropped.
 pub struct Awake(());
 impl Awake {
@@ -451,6 +466,23 @@ impl Drop for Awake {
 
 pub fn is_admin() -> bool {
     unsafe { IsUserAnAdmin() }.as_bool()
+}
+
+/// Turns on a right that this process has but does not use by itself.
+pub fn enable_privilege(name: &str) -> Result<()> {
+    unsafe {
+        let mut t = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &mut t).map_err(|e| Error::new(Code::Unknown, e.message()))?;
+        let mut p = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
+        p.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        let n = wide(name);
+        let r = LookupPrivilegeValueW(None, PCWSTR(n.as_ptr()), &mut p.Privileges[0].Luid).and_then(|_| AdjustTokenPrivileges(t, false, Some(&p), 0, None, None));
+        // It also says yes when it changed nothing.
+        let missing = GetLastError() == ERROR_NOT_ALL_ASSIGNED;
+        let _ = CloseHandle(t);
+        r.map_err(|e| Error::new(Code::AdminRequired, e.message()))?;
+        if missing { Err(Error::new(Code::AdminRequired, "Windows does not give this account the right to read everything")) } else { Ok(()) }
+    }
 }
 
 /// The text form of the current account's identity.
