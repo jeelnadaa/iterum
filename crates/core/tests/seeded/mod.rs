@@ -98,6 +98,9 @@ impl Pc {
             git(&p, &["add", "."]);
             git(&p, &["commit", "-m", "start"]);
             git(&p, &["push", "origin", n]);
+            // An address on the internet. The made-up shop knows which folder is behind it.
+            let hex: String = origin.to_str().unwrap().bytes().map(|b| format!("{b:02x}")).collect();
+            git(&p, &["remote", "set-url", "origin", &format!("https://example.com/{hex}/shop.git")]);
         }
         put(d.join("Projects/shop-api/new.js"), "work in progress");
         put(d.join("Projects/shop-api/.env"), "KEY=made-up");

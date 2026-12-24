@@ -77,7 +77,7 @@ fn a_backup_and_a_restore_without_a_window() {
     assert!(code == 3 && out.contains("Documents") && err.contains("Nothing was changed"), "{code}\n{out}\n{err}");
     let doc = new.m.profile().join("Documents/thesis.docx");
     assert!(!doc.exists());
-    let v: Value = serde_json::from_str(&new.ok(&["restore", "--first", "--yes", "--json"], "").split_once("\n}\n").unwrap().1.trim().to_string()).unwrap();
+    let v: Value = serde_json::from_str(new.ok(&["restore", "--first", "--yes", "--json"], "").split_once("\n}\n").unwrap().1.trim()).unwrap();
     assert_eq!(fs::read_to_string(&doc).unwrap(), "only copy");
     let run = v["run"].as_str().unwrap();
     assert!(new.ok(&["report", run], "").contains("restore"));

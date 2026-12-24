@@ -1,0 +1,65 @@
+/* What the real app needs on top of the approved styles: small windows, large text, long lists. */
+.app { min-width: 0; grid-template: 2.2rem minmax(0, 1fr) / 11.6rem minmax(0, 1fr); }
+.logo { width: 11.6rem; }
+.bar .key { white-space: nowrap; }
+.bar .find { width: 20rem; flex: 0 1 auto; min-width: 0; }
+.bar .busy { background: var(--act); color: var(--onAct); max-width: 22rem; overflow: hidden; > span { overflow: hidden; text-overflow: ellipsis; } }
+.rail { overflow: auto; scrollbar-width: none; margin: -4px; padding: 4px; gap: 10px; }
+.rail .key { height: clamp(2.2rem, 5.6vh, 3.1rem); flex: none; }
+.btn .face { white-space: normal; text-align: center; }
+.oops { box-shadow: inset 4px 0 0 var(--bad); }
+.oops > .line > .ico { color: var(--bad); margin-top: 3px; }
+.box .btn:not(.main, .bad, .quiet, [aria-disabled]) .face { background: var(--paper); }
+.wait { color: var(--ink2); font-weight: 600; }
+.empty { align-items: start; }
+.lots { max-height: 15rem; overflow: auto; }
+.now { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes { display: flex; flex-direction: column; gap: 6px; }
+.printer { position: fixed; width: 0; height: 0; border: 0; visibility: hidden; }
+.broken { position: fixed; inset: 0; display: grid; place-items: center; padding: 40px; font: 1.1rem/1.5 "Segoe UI", sans-serif; z-index: 9; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; .field { min-width: 9rem; } .field:first-child { flex: 1 1 14rem; } }
+.rows > .more { padding: 14px 0; }
+.code { font: 600 1.15rem/1.7 var(--mono); letter-spacing: 0.03em; user-select: all; overflow-wrap: anywhere; }
+.grid-in { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 14px; align-items: end; }
+.inside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 0.62fr); gap: 20px; align-items: start; }
+.look { background: var(--sunk); border-radius: var(--r-l); padding: 16px; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 0; img { max-width: 100%; border-radius: 6px; } iframe { width: 100%; height: 26rem; border: 0; border-radius: 6px; background: #fff; } pre { margin: 0; font: 0.78rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; } }
+.crumbs { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-weight: 600; button { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--edge); } }
+.row.pickable { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+.row .under { grid-column: 1 / -1; padding: 4px 0 6px 56px; display: flex; flex-direction: column; gap: 12px; }
+.plain { font: inherit; text-align: start; &:hover b { text-decoration: underline; text-underline-offset: 3px; } }
+.scrolls { overflow-x: auto; }
+table.grid input { width: 100%; min-width: 6rem; background: var(--paper); border: 2px solid var(--line); border-radius: 8px; padding: 6px 9px; font: 0.85rem var(--mono); &:focus { border-color: var(--ink); outline: none; } }
+table.grid td { padding: 4px 6px 4px 0; border: 0; }
+dialog .field textarea { min-height: 6rem; }
+.welcome .card { max-height: calc(100vh - 100px); overflow: auto; }
+html[data-drag=on]::after { content: "Drop it here"; position: fixed; inset: 14px; z-index: 40; display: grid; place-items: center; border: 4px dashed var(--ink); border-radius: var(--r-l); background: color-mix(in oklab, var(--paper) 86%, transparent); font: 900 3rem/1 var(--display); font-stretch: 78%; pointer-events: none; }
+
+/* Room is measured in letters, so a large text size counts like a small window. */
+:root:is([data-room=m], [data-room=s]) {
+  --t-hero: clamp(1.9rem, 1rem + 2.4vw, 2.9rem);
+  .page { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) auto; }
+  .page.wide { grid-template-rows: auto minmax(0, 1fr); }
+  .page .stage { display: none; }
+  .page .apron:not(:has(.sides)) { display: none; }
+  .page .sides { flex-direction: row; flex-wrap: wrap; width: auto; max-height: 24vh; overflow: auto; > * { flex: 1 1 16rem; } }
+  .inside { grid-template-columns: minmax(0, 1fr); }
+  .look { position: static; }
+  .welcome { grid-template-columns: minmax(0, 0.45fr) minmax(0, 1fr); padding: 24px; }
+}
+:root[data-room=s] {
+  .page.wide { grid-template-rows: minmax(0, 1fr); }
+  .page .apron { display: none; }
+  .app { grid-template-columns: 3.1rem minmax(0, 1fr); gap: 12px; padding: 10px; }
+  .logo { width: 3.1rem; justify-content: center; overflow: hidden; font-size: 0 !important; .dot { font-size: 1.5rem; } }
+  .rail .key { justify-content: center; padding: 0; > span:not(.count) { display: none; } .count { position: absolute; inset: -2px -2px auto auto; margin: 0; } }
+  .bar { gap: 8px; kbd { display: none; } .busy > span { display: none; } }
+  .scroll { padding: 20px 18px; }
+  .foot { padding: 12px 18px; flex-wrap: wrap; }
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  .headline { flex-direction: column; }
+  .row { grid-template-columns: auto minmax(0, 1fr); > .end { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; text-align: start; } }
+  .row.pickable { grid-template-columns: auto auto minmax(0, 1fr); > .end { grid-column: 3; } }
+  .row .under { padding-left: 0; }
+  .vol { grid-template-columns: 62px minmax(0, 1fr); > :is(.end, .seg) { grid-column: 1 / -1; } }
+  .welcome { grid-template-columns: minmax(0, 1fr); padding: 14px; .stage { display: none; } .card { padding: 24px 20px; max-height: 100%; } }
+}

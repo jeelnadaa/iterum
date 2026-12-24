@@ -2,26 +2,36 @@
 
 A Windows app that backs up your PC, helps you through a reset, and puts everything back.
 
-**There is no app to install yet.** The engine is being built: it can scan a PC, back it up, plan a restore, run it and undo it, but it has no window. [PROGRESS.md](PROGRESS.md) says what works and how well each part has been tested.
+**There is nothing to download yet.** The app runs from source; an installer is next. It is experimental, and nobody independent has reviewed its security. [PROGRESS.md](PROGRESS.md) says what works and how well each part has been tested.
 
 - [SPEC.md](SPEC.md): what Iterum does and how.
-- [crates/](crates): the engine, in Rust.
+- [app/](app): the window.
+- [crates/](crates): the engine, the command line, the elevated helper and the recovery tool, in Rust.
+- [docs/TESTING.md](docs/TESTING.md): how it is tested.
 - [design/](design/DESIGN.md): the design, running in a browser with made-up data. It backs up nothing.
 
 It comes in two looks: Full, in 3D, and Minimal, for slower PCs.
 
 ![Four screens of the design in daylight](design/pictures/day-1.jpg)
 
-To open the design you need Node.js 22 or newer:
+## Run it from source
+
+You need Windows 11, [Rust](https://rustup.rs), the Visual Studio C++ build tools and Node.js 22 or newer.
 
 ```
-npm --prefix design install
-npm --prefix design run dev
+npm install
+npm run app
+```
+
+The design alone, in a browser and with made-up data:
+
+```
+npm run design
 ```
 
 Then go to http://127.0.0.1:4180.
 
-To run the engine's tests on Windows you need Rust:
+## Tests
 
 ```
 cargo test --workspace

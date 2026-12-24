@@ -99,7 +99,7 @@ fn secrets_stay_out_of_what_is_copied() {
     let (roots, _) = scan::roots(&pc.m, &s.items, &Exclude::default());
     let repo = {
         use iterum_core::format::{Repo, crypto::Kdf, store::LocalDir};
-        std::sync::Arc::new(Repo::init(std::sync::Arc::new(LocalDir::new(&d.path().join("repo"))), "p", Kdf::with_cost(Kdf::MIN_MEMORY_KIB, 1)).unwrap().0)
+        std::sync::Arc::new(Repo::init(std::sync::Arc::new(LocalDir::new(d.path().join("repo"))), "p", Kdf::with_cost(Kdf::MIN_MEMORY_KIB, 1)).unwrap().0)
     };
     let job = iterum_core::backup::Job { roots, ..Default::default() };
     let (snap, problems) = iterum_core::backup::run(&repo, &pc.m, &job, &Control::default(), &|_| {}).unwrap();

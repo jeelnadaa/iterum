@@ -566,8 +566,13 @@ impl Repo {
 
     /// What the rules would let go. Pinned snapshots always stay.
     pub fn beyond(&self, keep: &Keep) -> Result<Vec<Snapshot>> {
-        let (snaps, pinned) = (self.snapshots()?, self.pinned()?);
-        Ok(retention(&snaps, &pinned, keep))
+        let pinned = self.pinned()?;
+        // A backup of only the vault holds no files. It must never push out a whole one.
+        let (whole, small): (Vec<_>, Vec<_>) = self.snapshots()?.into_iter().partition(|s| s.stats.files > 0);
+        let mut out = retention(&whole, &pinned, keep);
+        out.extend(retention(&small, &pinned, keep));
+        out.sort_by_key(|s| s.time);
+        Ok(out)
     }
     /// First step: out of sight, but recoverable until the cleanup after the grace period.
     pub fn trash(&self, hex: &str) -> Result<()> {
@@ -1033,7 +1038,7 @@ fn read_entries(b: &[u8]) -> Result<Vec<(ChunkId, u32, u32, u32)>> {
         return Err(Error::corrupt("a list of pieces has the wrong length"));
     }
     let n = |e: &[u8], at: usize| u32::from_le_bytes(e[at..at + 4].try_into().expect("4 bytes"));
-    b.chunks_exact(ENTRY)
+    b.as_chunks::<ENTRY>().0.iter()
         .map(|e| {
             let (offset, len) = (n(e, 32), n(e, 36));
             if (offset as usize) < HEADER || (len as usize) < TAG || offset.checked_add(len).is_none() {

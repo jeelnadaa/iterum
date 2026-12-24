@@ -49,7 +49,7 @@ fn content(r: &Repo, s: &Snapshot, path: &str) -> Vec<u8> {
     r.read_file(&n, &mut v).unwrap();
     v
 }
-const GO: AtomicBool = AtomicBool::new(false);
+static GO: AtomicBool = AtomicBool::new(false);
 fn check(r: &Repo, d: Depth) -> Verdict {
     r.verify(d, &GO, &|_, _| {}).unwrap()
 }

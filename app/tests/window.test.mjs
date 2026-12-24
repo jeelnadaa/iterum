@@ -1,0 +1,242 @@
+// The whole way, in the real window: a first backup, the check before a wipe, and everything back on
+// another PC. Both PCs are made up, so nothing here touches the one it runs on.
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { look, madeUp, pages, start } from './page.mjs'
+
+const word = 'correct horse battery staple', phrase = 'try this phrase now'
+let pc, old, fresh, stick
+const quiet = (app) => { assert.deepEqual(app.wrong, [], 'errors in the window'); }
+
+before(async () => { pc = madeUp(); stick = join(pc.dir, 'stick'); mkdirSync(stick); old = await start(pc.dir, 'old') })
+after(async () => { await old?.close(); await fresh?.close(); pc?.clear() })
+
+test('the first run: hand, look, passphrase, key', async () => {
+  const { page } = old
+  await old.titled('Put your hand here.')
+  const b = await page.locator('button.hold').boundingBox()
+  await page.mouse.move(b.x + 20, b.y + 20); await page.mouse.down(); await old.titled('It remembers.'); await page.mouse.up()
+  await old.press('Set it up'); await old.titled('Make it yours.')
+  await page.getByText('Full 3D', { exact: true }).click()
+  await old.press('Next'); await old.titled('One passphrase.')
+  const [a, c] = await page.locator('.panel input[type=password]').all()
+  await a.fill('short'); await c.fill('short')
+  assert.equal(await page.locator('.panel button[type=submit]').getAttribute('aria-disabled'), 'true', 'a weak one is refused')
+  await a.fill(word); await c.fill(word); await page.keyboard.press('Enter')
+  await old.titled('Keep this somewhere else.')
+  const key = await page.locator('.code').innerText()
+  assert.match(key.replaceAll(/\s/g, ''), /^([0-9A-Z]{4}-){10,}[0-9A-Z]{4}$/)
+  const go = page.getByRole('button', { name: 'Make the first backup' })
+  assert.equal(await go.getAttribute('aria-disabled'), 'true', 'not before the key is safe')
+  await page.locator('.panel input[type=checkbox]').check()
+  await go.click(); await old.titled('What’s about to happen?'); quiet(old)
+})
+
+test('a backup, from the question why to reading it back', async () => {
+  const { page } = old
+  await old.press('Next'); await old.titled('Which drives go?')
+  await old.press('That’s right'); await old.titled('May I look things up?')
+  await old.press('No, stay offline'); await old.titled('Found all this.')
+  await old.press('Review'); await old.titled('Does this look right?')
+  // Everything that is easy to miss is offered, and what is off is told.
+  await page.getByPlaceholder('Find in this list').fill('kdbx'); await page.getByText('passwords.kdbx').first().waitFor(); await page.getByPlaceholder('Find in this list').fill('')
+  await page.getByRole('tab', { name: 'Not sure' }).click(); await page.getByText('xfer', { exact: true }).waitFor()
+  await old.shot('review')
+  await old.press('Next'); await old.titled('Did we miss anything?')
+  await old.press('Skip'); await old.titled('What won’t come back.')
+  await old.press(/I’m fine with/); await old.press('Next'); await old.titled('Where does it go?')
+  await old.answer(stick); await old.press('Add a place'); await old.press('Choose', old.dialog); await old.press('Next', old.dialog)
+  await old.dialog.getByLabel('Type it again').fill(phrase); await old.dialog.getByLabel('Passphrase', { exact: true }).fill(phrase)
+  await page.keyboard.press('Enter')
+  await page.locator('dialog[open]').waitFor({ state: 'detached' })
+  const j = await old.work('backup', () => old.press('Start the backup'))
+  assert.equal(j.state, 'done', JSON.stringify(j.error)); assert.equal(j.result.checked, true); assert.ok(j.result.stats.files > 50 && j.result.vault)
+  // One Linux system can't be exported on a made-up PC. So it must not claim that everything is saved.
+  await old.titled('Got it. Mostly.'); await old.shot('backup'); quiet(old)
+})
+
+test('it does not say ready while something would be lost', async () => {
+  const { page } = old
+  await old.press('Is it safe to wipe?'); await old.titled('Not ready to wipe.')
+  await page.getByText('What you would lose if you wiped now').waitFor(); await old.shot('wipe')
+  const v = await old.ask('wipe')
+  assert.equal(v.result, 'not_ready'); quiet(old)
+})
+
+test('a secret goes into the vault and is only shown when asked', async () => {
+  const { page } = old
+  await old.ask('vault_lock'); await old.go('vault'); await page.getByLabel('Vault password').fill('something else'); await page.keyboard.press('Enter'); await page.getByText('That isn’t it.').first().waitFor()
+  await page.getByLabel('Vault password').fill(word); await page.keyboard.press('Enter')
+  await old.press('Write something down'); await old.shot('vault-new')
+  await old.dialog.getByText('Login', { exact: true }).click()
+  const box = old.dialog
+  await box.getByLabel('Name', { exact: true }).fill('Door of the shed')
+  await box.locator('input[type=password]').first().fill('swordfish-made-up')
+  await old.press('Save', box); await page.locator('dialog[open]').waitFor({ state: 'detached' })
+  await page.getByText('Door of the shed').first().waitFor()
+  assert.ok(!(await page.locator('body').innerText()).includes('swordfish'), 'hidden until somebody looks')
+  assert.ok(!(await page.content()).includes('swordfish'), 'and not hiding in the page either')
+  const all = await old.ask('vault_list'); assert.ok(!JSON.stringify(all).includes('swordfish'))
+  quiet(old)
+})
+
+// ---- everything else that can be pressed ----
+
+const said = (app, what) => app.page.locator('.toast', { hasText: what }).first().waitFor()
+
+test('variables and PATH: seen first, then changed, then undone', async () => {
+  const { page } = old, bin = join(pc.dir, 'old/tools here')
+  mkdirSync(bin)
+  await old.go('pc/env'); await old.titled('Who runs first?')
+  const path = async () => (await old.ask('environment')).environment.path.filter((p) => p.scope === 'user').map((p) => p.path)
+  const was = await path()
+  await old.press('Add a folder'); await old.dialog.getByLabel('Folder').fill(bin); await old.press('Add it', old.dialog); await said(old, 'Added at the end')
+  assert.deepEqual(await path(), [...was, bin])
+  await page.locator('.toast', { hasText: 'Added at the end' }).getByRole('button', { name: 'Undo' }).click(); await said(old, 'As it was before'); assert.deepEqual(await path(), was)
+  await old.press('Add a variable'); await old.dialog.getByLabel('Name').fill('SHED'); await old.dialog.getByLabel('Value').fill('green'); await old.press('Save', old.dialog)
+  await page.getByText('SHED', { exact: true }).waitFor()
+  await old.press('Remove SHED'); assert.match(await old.dialog.innerText(), /SHED=green/); await old.press('Remove it', old.dialog); await page.locator('main b.mono', { hasText: 'SHED' }).waitFor({ state: 'detached' })
+  const bad = (await old.ask('environment')).environment.path.filter((p) => p.scope === 'user' && ['missing', 'duplicate'].includes(p.state)).length
+  assert.ok(bad); await old.press(/^Clean up/); await old.press(/^Remove \d/, old.dialog); await said(old, 'less'); assert.equal((await path()).length, was.length - bad)
+  await page.getByLabel('Name of a command').fill('python'); await page.getByText('This one starts.').waitFor(); quiet(old)
+})
+
+test('looking into a backup, copying out of it, and comparing', async () => {
+  const { page } = old, out = join(pc.dir, 'out')
+  mkdirSync(out)
+  await old.go('backups/inside'); await page.getByLabel('Search this backup').fill('thesis'); await page.getByText('thesis.docx').first().waitFor()
+  await old.answer(out); const r = await old.work('out', () => page.getByRole('button', { name: /^Copy .*thesis.* out/ }).first().click())
+  assert.equal(r.state, 'done', JSON.stringify(r.error)); await said(old, 'copied and compared')
+  await page.getByRole('button', { name: /^Other versions of/ }).first().click(); await old.dialog.waitFor(); await old.shot('versions'); await page.keyboard.press('Escape'); await page.locator('dialog[open]').waitFor({ state: 'detached' })
+  await old.go('backups/compare'); await page.getByText('Nothing changed that Iterum recorded.').waitFor(); quiet(old)
+})
+
+test('a second place, a second copy, one file, and what a clean-up may take', async () => {
+  const { page } = old, second = join(pc.dir, 'second'); mkdirSync(second)
+  await old.go('settings/storage'); await old.titled('One place is one accident.')
+  await old.answer(second); await old.press('Add another place'); await old.press('Choose', old.dialog); await old.press('Next', old.dialog)
+  await old.dialog.getByLabel('Type it again').fill(phrase); await old.dialog.getByLabel('Passphrase', { exact: true }).fill(phrase); await page.keyboard.press('Enter'); await page.locator('dialog[open]').waitFor({ state: 'detached' })
+  const places = await old.ask('places'), from = places.find((x) => x.newest)
+  assert.equal(new Set(places.map((x) => x.name)).size, 2, 'two places, two names')
+  await page.locator('main .row', { hasText: '1 backup' }).locator('[aria-expanded=false]').click(); await page.locator('main button:not([aria-disabled=true])', { hasText: 'Read everything back' }).waitFor(); await old.shot('storage')
+  let j = await old.work('verify', () => old.press('Read everything back')); assert.equal(j.state, 'done'); assert.ok(j.result.bytes > 1000); await said(old, 'Everything matched')
+  j = await old.work('copy', async () => { await old.press('Copy to another place'); await old.press('Copy', old.dialog) }); assert.equal(j.state, 'done', JSON.stringify(j.error)); assert.equal(j.result.copied, 1)
+  const file = join(pc.dir, 'all.iterum'); await old.answer(file)
+  j = await old.work('archive', async () => { await old.press('Pack into one file'); await old.press('Choose where', old.dialog) }); assert.equal(j.state, 'done', JSON.stringify(j.error)); assert.ok(existsSync(file)); await said(old, 'in 1 file.')
+  await old.press('Clean up'); await old.dialog.getByText('Nothing is older than what you want to keep').waitFor(); await old.press('Close', old.dialog); await page.locator('dialog[open]').waitFor({ state: 'detached' })
+  await old.press('Change the passphrase'); const [a, b, c] = await old.dialog.locator('input[type=password]').all()
+  await a.fill('wrong one entirely'); await b.fill(phrase + ' too'); await c.fill(phrase + ' too'); await old.press('Change it', old.dialog); await old.dialog.getByText('The old one isn’t right.').waitFor()
+  await a.fill(phrase); await old.press('Change it', old.dialog); await said(old, 'It has a new passphrase'); quiet(old)
+})
+
+test('damage is found, said and repaired', async () => {
+  const { page } = old, second = (await old.ask('places')).find((x) => JSON.stringify(x.at).includes('second')), dir = join(pc.dir, 'second')
+  const packs = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /pack/.test(f.parentPath)).map((f) => join(f.parentPath, f.name)).sort((a, b) => statSync(b).size - statSync(a).size)
+  assert.ok(packs.length); const bytes = readFileSync(packs[0]); bytes[bytes.length >> 1] ^= 0xff; chmodSync(packs[0], 0o666); writeFileSync(packs[0], bytes)
+  const j = await old.work('verify', () => old.page.evaluate((place) => window.__TAURI_INTERNALS__.invoke('call', { cmd: 'verify', args: { place, how: 'full' } }), second.id))
+  assert.ok(j.state === 'failed' || j.result.affected.length, JSON.stringify(j))
+  await old.go('home'); await page.waitForTimeout(500); await old.shot('damage')
+  const r = await old.work('repair', () => old.ask('place_repair', { place: second.id })).catch((e) => e); assert.ok(r.state === 'done' && r.result.pieces > 0, JSON.stringify(r)); quiet(old)
+})
+
+test('a schedule asks Windows to keep the key, and can be taken back', async () => {
+  const { page } = old
+  await old.go('backups/schedule'); await old.press('Back up by itself')
+  await page.getByText('Next:').waitFor(); assert.equal((await old.ask('schedules')).length, 1); await old.shot('schedule')
+  await page.getByLabel('When').selectOption('daily'); await page.waitForTimeout(500); assert.equal((await old.ask('schedules'))[0].schedule.when, 'daily')
+  await old.press('Remove'); await said(old, 'It won’t run any more'); assert.equal((await old.ask('schedules')).length, 0); quiet(old)
+})
+
+test('a template, and a setup for a friend with nothing personal in it', async () => {
+  const { page } = old, file = join(pc.dir, 'mine.yaml')
+  await old.go('places/templates'); await old.press(/^Developer PC/); await page.getByLabel('Its name').waitFor(); assert.equal((await old.ask('settings')).templates.length, 1)
+  await old.go('places/share'); await page.getByLabel('Exactly what will be in the file').waitFor()
+  for (let n = await page.getByRole('button', { name: 'It’s fine' }).count(); n; n--) await old.press('It’s fine')
+  await old.answer(file); await old.press('Save the file'); await said(old, 'Nothing was uploaded')
+  const text = readFileSync(file, 'utf8'); assert.match(text, /iterum_setup/); assert.doesNotMatch(text, /\bsam\b|swordfish|C:\\|iterum-window/i)
+  await old.shot('share'); quiet(old)
+})
+
+test('health tries things and says what is broken', async () => {
+  await old.go('activity/health'); const j = await old.work('health', () => old.press('Check this PC')); assert.equal(j.state, 'done', JSON.stringify(j.error))
+  await old.titled(/loose end|Solid/); await old.shot('health')
+  assert.ok((await old.ask('health')).checks.every((c) => c.got && c.name)); quiet(old)
+})
+
+test('a Reset USB says what is on it and what is not', async () => {
+  const { page } = old
+  await old.go('backups/usb'); await page.locator('input[name=stick]').first().check(); await page.getByText('Only Iterum', { exact: true }).click()
+  const j = await old.work('usb', () => old.press(/^Copy to/)); await page.waitForTimeout(600); await old.shot('usb')
+  if (j.state === 'failed') await page.locator('main .oops, main [role=alert]').first().waitFor()
+  // Version 0.0.0 has no release to fetch the offline installer from. It has to say so.
+  assert.ok(j.state === 'failed' ? j.error.message : j.result.left_out.length || j.result.notes.length, JSON.stringify(j)); quiet(old)
+})
+
+test('another PC opens the backup and sees the plan before anything happens', async () => {
+  fresh = await start(pc.dir, 'new')
+  const { page } = fresh
+  await fresh.titled('Put your hand here.'); await fresh.press('Skip this'); await fresh.press('I already have a backup'); await fresh.titled('Bring it back.')
+  await fresh.press('Open another backup')
+  await fresh.dialog.getByLabel('Or another folder').fill(pc.dir); await page.keyboard.press('Enter'); await fresh.dialog.getByText('There is no backup of Iterum in it').waitFor()
+  await fresh.dialog.getByLabel('Or another folder').fill(stick); await page.keyboard.press('Enter')
+  const field = fresh.page.getByRole('dialog', { name: /^Open/ }).locator('input[type=password]')
+  await field.fill('not the right one'); await page.keyboard.press('Enter'); await page.getByText('That isn’t the passphrase of this place.').waitFor()
+  await field.fill(phrase + ' too'); await page.keyboard.press('Enter')
+  await fresh.press(/^Restore from/); await fresh.titled('What do you want back?')
+  await fresh.press('Yes, import previous settings'); await fresh.press('Yes, import previous settings', fresh.dialog)
+  await page.getByText('Your previous settings are in use. Schedules').waitFor(); await fresh.shot('choose')
+  await fresh.press('Next'); await fresh.titled('Where should it go?')
+  await fresh.press('Next'); await page.getByText('How this was decided').waitFor()
+  await fresh.press('Next'); await fresh.titled('Read it before you say yes.')
+  await page.getByText('need your hand').waitFor(); await fresh.shot('plan')
+  const home = JSON.parse(readFileSync(join(pc.dir, 'new.json'), 'utf8')).folders
+  assert.ok(home && !existsSync(join(pc.dir, 'new/C/Users/samantha/Desktop/todo.txt')), 'nothing happened yet')
+  quiet(fresh)
+})
+
+test('files come back, and what did not work is told one by one', async () => {
+  const { page } = fresh
+  await page.getByLabel('I’ve read the plan').check()
+  const j = await fresh.work('restore', () => page.locator('.foot .btn.main').click())
+  await fresh.titled(/attention$/); assert.equal(j.state, 'done')
+  const at = (p) => join(pc.dir, 'new', p)
+  assert.equal(readFileSync(at('C/Users/samantha/Desktop/todo.txt'), 'utf8'), 'milk')
+  assert.equal(readFileSync(at('D/Projects/shop-api/new.js'), 'utf8'), 'work in progress')
+  assert.equal(readFileSync(at('C/Users/samantha/Documents/Uni/thesis.docx'), 'utf8'), 'only copy')
+  // No installer may run on a made-up PC. Each of these has to stay visible, with a way to go on.
+  const rows = (await fresh.ask('restore_rows', { run: j.about })).rows
+  assert.ok(rows.some((r) => r.state === 'failed'), 'an app that is not there is not called done')
+  await page.getByText('Try it another way').first().waitFor()
+  assert.equal(await page.getByText(/^Waiting for/).count(), 0, 'what only waits is told where it waits')
+  await fresh.shot('results')
+  await fresh.work('restore', () => page.getByRole('button', { name: /^Try again/ }).first().click()); await fresh.titled(/attention$/); quiet(fresh)
+})
+
+test('undo takes back what the restore made, and leaves what changed since', async () => {
+  const { page } = fresh, note = join(pc.dir, 'new/C/Users/samantha/Desktop/todo.txt')
+  writeFileSync(note, 'milk and bread')
+  await fresh.press('Undo this restore'); await page.getByRole('button', { name: 'Take everything back' }).waitFor(); await fresh.shot('undo')
+  await fresh.press('Take everything back')
+  assert.match(await fresh.dialog.innerText(), /shop-api/, 'the list is shown once more')
+  assert.equal((await fresh.work('undo', () => fresh.press('Take it back', fresh.dialog))).state, 'done')
+  assert.equal(readFileSync(note, 'utf8'), 'milk and bread', 'changed since, so it stays')
+  assert.ok(!existsSync(join(pc.dir, 'new/D/Projects/shop-api/new.js'))); quiet(fresh)
+})
+
+for (const [name, w, h, set] of [
+  ['full, by day', 1440, 920, { mode: 'full', theme: 'day', text: 100 }], ['full, by night, in a small window', 1000, 680, { mode: 'full', theme: 'night', text: 100 }],
+  ['minimal, by day', 1366, 768, { mode: 'minimal', theme: 'day', text: 100 }], ['minimal, by night, with the largest text', 1280, 720, { mode: 'minimal', theme: 'night', text: 150 }], ['minimal, in the smallest window', 760, 560, { mode: 'minimal', theme: 'day', text: 100 }],
+]) test(`every page: ${name}`, async () => {
+  const bad = []
+  await old.ask('settings_change', { with: { look: { ...set, calm: true } } })
+  await old.page.reload(); await old.page.locator('h1').first().waitFor(); await old.size(w, h)
+  for (const p of pages) {
+    await old.go(p, set.mode === 'full' ? 900 : 450)
+    if (await old.page.locator('.wait').count()) await old.page.locator('.wait').first().waitFor({ state: 'detached' })
+    await old.shot(`${name.replaceAll(/[ ,]+/g, '-')}-${p.replaceAll('/', '_')}`)
+    for (const x of await look(old.page)) bad.push(`${p}: ${x}`)
+  }
+  assert.deepEqual(bad, []); quiet(old)
+})

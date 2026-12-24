@@ -118,7 +118,7 @@ fn passwords_pass_through_a_private_file_that_is_gone_afterwards() {
     let all = vault.list(&db).unwrap();
     assert!(all.iter().any(|e| e.title == "Bank"));
     // The same file again adds nothing. It is one the person picked, and it goes too.
-    let t = desk.import(&stray, "").unwrap();
+    let t = desk.import(&stray, "", true).unwrap();
     assert_eq!((t.same, t.new, t.deleted, stray.exists()), (2, 0, true, false));
 
     // Back into a browser.
@@ -155,8 +155,8 @@ impl Hands for Clinic<'_> {
             return Ok(Ran { code: 3, err: "a part is missing".into(), ..Default::default() });
         }
         let asks = a.iter().any(|a| a.trim_start_matches('-').to_lowercase().starts_with('v')) || a.is_empty() && n != "out";
-        if n == "rustc" && dir.is_some() {
-            put(dir.unwrap().join("out.exe"), "MZ");
+        if n == "rustc" && let Some(d) = dir {
+            put(d.join("out.exe"), "MZ");
         }
         Ok(Ran { out: if asks { format!("{n} 1.0") } else { "iterum-ok\n".into() }, ..Default::default() })
     }

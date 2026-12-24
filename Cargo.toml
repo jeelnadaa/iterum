@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["app/src-tauri", "crates/*"]
 
 [workspace.package]
 version = "0.0.0" # The release workflow sets the real version from the newest tag.
@@ -13,6 +13,11 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+chunks_exact_to_as_chunks = "allow"
+large_enum_variant = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+wrong_self_convention = "allow"
 
 [profile.release]
 lto = "thin"

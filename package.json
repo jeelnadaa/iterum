@@ -1,0 +1,12 @@
+{
+  "name": "iterum-workspace",
+  "private": true,
+  "version": "0.0.0",
+  "workspaces": ["app", "design"],
+  "scripts": {
+    "design": "npm run dev -w iterum-design",
+    "app": "npm run tauri -w iterum -- dev",
+    "check": "npm run check --workspaces"
+  },
+  "engines": { "node": ">=22" }
+}

@@ -1072,7 +1072,7 @@ impl Runner<'_> {
 
     fn clone(&self, run: &str, r: &mut Row, repo: &Repository, to: &Path, log: &mut String) -> Result<End> {
         let url = &repo.remotes.first().ok_or_else(|| Error::new(Code::OriginUnknown, "this project has no address to fetch it from"))?.1;
-        if !safe_remote(url) {
+        if !projects::safe_remote(url) {
             return Err(Error::new(Code::SourceUntrusted, format!("Iterum does not fetch from {url}. Clone it yourself if you know it")));
         }
         let git = |a: &[&str], dir: Option<&Path>| self.hands.run("git", &words(&[&["-c", "protocol.ext.allow=never", "-c", "core.fsmonitor=false"], a].concat()), dir, Duration::from_secs(6 * 3600));
@@ -1102,7 +1102,7 @@ impl Runner<'_> {
             }
         }
         self.phase(run, r, Verifying)?;
-        for (n, u) in repo.remotes.iter().skip(1).filter(|x| safe_remote(&x.1) && !x.0.starts_with('-')) {
+        for (n, u) in repo.remotes.iter().skip(1).filter(|x| projects::safe_remote(&x.1) && !x.0.starts_with('-')) {
             let _ = git(&["remote", "add", "--", n, u], Some(to));
         }
         let mut notes = vec![];
@@ -1605,12 +1605,6 @@ pub fn replace(p: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 /// Addresses Git may fetch from. Others can start programs.
-fn safe_remote(u: &str) -> bool {
-    let plain = !u.starts_with('-') && !u.contains("::") && !u.contains(['\n', '\0']);
-    let ssh = regex::Regex::new(r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+$").expect("valid");
-    let local = cfg!(debug_assertions) && std::env::var_os("ITERUM_TEST_REMOTES").is_some() && Path::new(u).is_absolute();
-    plain && (url::Url::parse(u).is_ok_and(|u| matches!(u.scheme(), "https" | "http" | "ssh") && u.has_host()) || ssh.is_match(u) || local)
-}
 fn sentence(s: &str) -> String {
     let s = s.trim();
     let mut c = s.chars();
@@ -1687,10 +1681,10 @@ mod tests {
     #[test]
     fn git_only_fetches_from_places_that_cannot_run_something() {
         for ok in ["https://github.com/a/b.git", "git@github.com:a/b.git", "ssh://git@example.com/x"] {
-            assert!(safe_remote(ok), "{ok}");
+            assert!(projects::safe_remote(ok), "{ok}");
         }
         for bad in ["ext::sh -c x", "--upload-pack=x", "file:///c:/x", "-oProxyCommand=x@h:a", r"C:\x", ""] {
-            assert!(!safe_remote(bad), "{bad}");
+            assert!(!projects::safe_remote(bad), "{bad}");
         }
     }
 }

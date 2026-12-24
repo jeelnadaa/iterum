@@ -21,12 +21,13 @@ There has been no independent security review. Treat everything as experimental,
 | Backup of files, with open and cloud-only files reported | Implemented | Shadow copies need an administrator and are not tested on real Windows yet. |
 | File restore with conflicts, and exact undo | Implemented | Cut off at every step in tests, then continued. |
 | Quarantine | Implemented | |
-| Vault: notes, keys, passwords, CSV import | Implemented | |
+| Vault: notes, keys, passwords, CSV import | Implemented | All notes live in the encrypted vault. There is no second place for ordinary ones, as the spec describes. |
 | Folder, drive and network places | Implemented | |
 | S3 places | **Verified** | Against a real S3 server, not against every provider. |
 | Standalone recovery tool | Implemented | `iterum-recover.exe` lists, checks and copies out, and opens the vault. It needs nothing else. |
-| App window | Planned | The design is approved; see [design/](design/DESIGN.md). |
-| Installer and automatic updates | Planned | |
+| App window, Full and Minimal | Implemented | A test drives the real program: first run, backup, wipe check, vault, places, restore on a second PC and undo. It also checks every page for errors, contrast, names and overflow, by day and night, in five sizes. |
+| English only | In progress | Other languages are planned; the texts are not yet in separate files. |
+| Installer and automatic updates | In progress | The updater is written. The release workflow comes next. |
 
 ## Phase 2: Apps and developer tools
 
@@ -40,8 +41,8 @@ There has been no independent security review. Treat everything as experimental,
 | Environment variables and PATH | Implemented | Tested below a test key in the registry. |
 | Undo of a whole restore, with leftovers listed | Implemented | Same limit as installs. |
 | Retry, pause and continuing after a power cut | Implemented | |
-| Action Center | Implemented | Engine only. |
-| Recipes | Implemented | The editor is planned. |
+| Action Center | Implemented | |
+| Recipes, and an editor to write them | Implemented | |
 
 ## Phase 3: The whole PC
 
@@ -51,7 +52,7 @@ There has been no independent security review. Treat everything as experimental,
 | Browsers, game saves, notes, Windows settings | Implemented | |
 | Password transfer for Chromium browsers | Implemented | Tested with a planted file. Not tried with a real browser yet. |
 | WSL and Docker volumes | In progress | Not tested on real Windows. |
-| Health check, ready-to-wipe check, Reset USB | Implemented | Engine only. |
+| Health check, ready-to-wipe check, Reset USB | Implemented | |
 | Installers from GitHub releases | Implemented | Downloads are checked against GitHub’s own hashes, on real releases too. |
 | Rescue mode | Implemented | Tested with real registry files on a made-up old disk. |
 

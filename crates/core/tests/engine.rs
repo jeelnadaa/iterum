@@ -445,7 +445,12 @@ fn the_vault_the_paper_and_its_parts() {
     app.ask("vault_paste", json!({ "service": "Mail", "rows": [look[0]] }));
     let csv = put(pc.home().join("Downloads/export.csv"), "name,url,username,password\nExample,https://example.com,sam,pw-1\n");
     assert_eq!(app.ask("vault_csv_look", json!({ "path": csv }))["count"], 1);
+    app.no("pass_shred", json!({ "path": csv }));
     app.ask("vault_csv", json!({ "path": csv }));
+    let other = put(pc.home().join("Downloads/letter.txt"), "mine");
+    app.no("pass_shred", json!({ "path": other }));
+    app.ask("pass_shred", json!({ "path": csv }));
+    assert!(!csv.exists() && other.exists());
     assert_eq!(list(&app.ask("vault_list", json!({}))).len(), 3);
     let small = put(pc.home().join("Documents/codes.txt"), "1111 2222");
     let f = app.ask("vault_file", json!({ "path": small }));
@@ -457,6 +462,14 @@ fn the_vault_the_paper_and_its_parts() {
     assert_eq!(app.ask("vault", json!({}))["saved"], false, "there is no backup yet");
     app.job("backup", json!({ "place": place }));
     assert_eq!(app.ask("vault", json!({}))["saved"], true);
+
+    // Only the vault, without looking at anything else. It is no stand-in for a whole backup.
+    let whole = app.ask("state", json!({}))["last_backup"].clone();
+    app.ask("vault_delete", json!({ "id": kept }));
+    let r = app.job("backup", json!({ "place": place, "only": "vault", "name": "Only the vault" }));
+    assert_eq!([&r["stats"]["files"], &r["vault"], &r["checked"]], [&json!(0), &json!(true), &json!(true)], "{r:#}");
+    assert_eq!(app.ask("vault", json!({}))["saved"], true);
+    assert_eq!(app.ask("state", json!({}))["last_backup"], whole);
 }
 
 #[test]

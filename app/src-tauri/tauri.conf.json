@@ -1,0 +1,59 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Iterum",
+  "mainBinaryName": "iterum",
+  "identifier": "io.github.jeelnadaa.iterum",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:4190",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Iterum",
+        "width": 1440,
+        "height": 920,
+        "minWidth": 760,
+        "minHeight": 560,
+        "center": true,
+        "visible": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeAutofill --disable-background-timer-throttling"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; frame-src blob: about:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'",
+      "freezePrototype": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "publisher": "jeelnadaa",
+    "homepage": "https://github.com/jeelnadaa/iterum",
+    "category": "Utility",
+    "shortDescription": "Backs up a PC, helps through a reset, and puts everything back",
+    "copyright": "",
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "perMachine",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer.nsh",
+        "startMenuFolder": ""
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRERTVCQTY0NTk1NjU0NkMKUldSc1ZGWlpaTHJsVFRPNUFudThFai9MMFEzanp4b21PcHp0RWplQXBjM2k3ZEt6bFdqL1hSRkIK",
+      "endpoints": ["https://github.com/jeelnadaa/iterum/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

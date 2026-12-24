@@ -127,7 +127,7 @@ impl App {
             if show {
                 let p = &j["progress"];
                 let (done, total) = (n(&p["done"]).max(n(&p["bytes"])), n(&p["total"]).max(n(&p["total_bytes"])));
-                let how = if total > 0 { format!("{}%", (done * 100 / total).min(100)) } else { String::new() };
+                let how = (done * 100).checked_div(total).map(|p| format!("{}%", p.min(100))).unwrap_or_default();
                 let line: String = format!("{} {how} {}{}", s(&j, "name"), s(p, "what"), s(p, "now")).chars().take(98).collect();
                 eprint!("\r{line:98}");
                 let _ = io::stderr().flush();

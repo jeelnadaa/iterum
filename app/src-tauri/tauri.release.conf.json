@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "externalBin": ["binaries/iterum-helper", "binaries/iterum-cli", "binaries/iterum-recover"]
+  }
+}

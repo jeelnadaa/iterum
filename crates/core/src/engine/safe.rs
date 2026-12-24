@@ -186,7 +186,13 @@ impl Engine {
                 let x = vault::read_csv(&zeroize::Zeroizing::new(std::fs::read(a.get::<PathBuf>("path")?)?))?;
                 out(json!({ "from": x.from, "count": x.entries.len(), "skipped": x.skipped }))
             }
-            "vault_csv" => out(self.desk(&self.m()).import(&a.get::<PathBuf>("path")?, &a.or::<String>("folder")?)?),
+            "vault_csv" => {
+                let p: PathBuf = a.get("path")?;
+                let r = self.desk(&self.m()).import(&p, &a.or::<String>("folder")?, false)?;
+                // Only this very file may be deleted afterwards, and only while it is unchanged.
+                self.db.set("csv_taken", &(&p, print_of(&p)?))?;
+                out(r)
+            }
             "generate" => out(vault::generate(a.or::<usize>("length")?.max(8), a.or("symbols")?).to_string()),
             "smells" => out(vault::note_holds_secret(&a.s("text")?)),
             "copy_secret" => {
@@ -222,10 +228,12 @@ impl Engine {
             }
             "pass_shred" => {
                 let p: PathBuf = a.get("path")?;
-                if !passwords::left_behind(&self.db, &self.data)?.contains(&p) {
-                    return Err(Error::new(Code::PolicyBlocked, "that is not one of Iterum’s password files"));
+                let taken = self.db.get::<(PathBuf, String)>("csv_taken")?.is_some_and(|t| t.0 == p && print_of(&p).is_ok_and(|h| h == t.1));
+                if !taken && !passwords::left_behind(&self.db, &self.data)?.contains(&p) {
+                    return Err(Error::new(Code::PolicyBlocked, "that is not a password file Iterum has taken in"));
                 }
                 passwords::shred(&p)?;
+                self.db.unset("csv_taken")?;
                 NOTHING
             }
             _ => Err(Error::new(Code::Unknown, "\0")),
@@ -250,4 +258,7 @@ impl Engine {
         }
         self.db.set("passwords_done", &d)
     }
+}
+fn print_of(p: &std::path::Path) -> Result<String> {
+    Ok(crypto::hex(blake3::hash(&std::fs::read(p)?).as_bytes()))
 }

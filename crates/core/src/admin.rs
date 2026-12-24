@@ -204,6 +204,11 @@ fn protected_copy(m: &Machine, p: &Path, hash: &str) -> Result<Protected> {
 /// Set when the installer is built, so a changed helper is not started.
 const HELPER_HASH: Option<&str> = option_env!("ITERUM_HELPER_HASH");
 
+/// Whether that file is the helper this Iterum was built with.
+pub fn helper_is_ours(p: &Path) -> bool {
+    HELPER_HASH.is_some_and(|h| crate::files::hash_file(p).is_ok_and(|x| crypto::hex(&x.0) == h))
+}
+
 fn send(p: &mut std::fs::File, v: &impl Serialize) -> Result<()> {
     let b = serde_json::to_vec(v)?;
     p.write_all(&[&(b.len() as u32).to_le_bytes()[..], &b].concat())?;

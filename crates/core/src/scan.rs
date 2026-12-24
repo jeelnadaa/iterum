@@ -177,7 +177,7 @@ pub fn run(m: &Machine, o: &Options, ctl: &Control, tell: &(dyn Fn(Tick) + Sync)
     items.retain(|i| seen.insert(i.id.clone()));
     finish(m, o, &f, &mut items);
     areas.extend(areas_of(m, &f, &walked, &items));
-    if f.closed.lock().unwrap().len() > 0 {
+    if !f.closed.lock().unwrap().is_empty() {
         let n = f.closed.lock().unwrap().iter().filter(|p| !in_programs(m, p)).count();
         if n > 0 {
             notes.push(Limit { code: Some(Code::AccessDenied), text: format!("{n} {} could not be opened. A scan as administrator can read them.", if n == 1 { "folder" } else { "folders" }) });
@@ -397,7 +397,7 @@ fn folders(m: &Machine, f: &Found, items: &[Item]) -> Vec<Item> {
                 let l = n.to_lowercase();
                 use std::os::windows::fs::MetadataExt;
                 let system = md.file_attributes() & (win::SYSTEM | win::HIDDEN) != 0 || l.starts_with("ntuser") || l.ends_with(".sys") || l.starts_with('.') || l == "bootmgr" || l == "desktop.ini";
-                (md.is_file() && !system && !taken(&e.path())).then(|| (n, md.len()))
+                (md.is_file() && !system && !taken(&e.path())).then_some((n, md.len()))
             })
             .collect();
         if !files.is_empty() {

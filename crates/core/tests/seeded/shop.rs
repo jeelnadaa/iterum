@@ -128,7 +128,14 @@ impl Hands for Shop<'_> {
         let name = Path::new(exe).file_stem().unwrap().to_string_lossy().to_lowercase();
         Ok(match name.as_str() {
             "winget" => self.winget(a),
-            "git" => return win::run_plain(exe, a, dir, limit),
+            "git" => {
+                let url = a.iter().find(|x| x.starts_with("https://example.com/")).cloned().unwrap_or_default();
+                let hex = url.split('/').nth(3).unwrap_or("").as_bytes();
+                let to: Vec<u8> = hex.chunks(2).filter_map(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok()).collect();
+                let instead = format!("url.{}.insteadOf={url}", String::from_utf8(to).unwrap());
+                let a = if url.is_empty() { a.to_vec() } else { [&["-c".to_string(), instead][..], a].concat() };
+                return win::run_plain(exe, &a, dir, limit);
+            }
             "python" if a.get(1).is_some_and(|x| x == "venv") => {
                 let at = PathBuf::from(&a[2]);
                 put(at.join("pyvenv.cfg"), "version = 3.10.11");
@@ -197,7 +204,6 @@ pub fn open_repo(at: &Path) -> Arc<Repo> {
 /// Saves the seeded PC and sets up another one with another user and other drives.
 pub fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    unsafe { std::env::set_var("ITERUM_TEST_REMOTES", "1") };
     let old = Pc::seeded(&dir.path().join("old"));
     // Settings that name an old folder, and a Python environment that belongs to a project.
     let json = |p: PathBuf| serde_json::to_string(&p.display().to_string()).unwrap();

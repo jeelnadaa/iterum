@@ -2,9 +2,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { bed } from '../bed/bed'
 import { sound } from '../bed/sound'
 import type { SceneName, SceneParams } from '../bed/scenes'
-import type { Mark } from '../data'
-import { use } from '../store'
 import { Icon, type IconName } from './icons'
+
+export type Mark = 'ok' | 'warn' | 'bad' | 'wait' | 'off'
 
 /** Hold the bed in a shape for as long as this is on screen. */
 export function useScene(name: SceneName, params: SceneParams = {}) {
@@ -91,10 +91,10 @@ export function Seg<T extends string>({ value, set, options, label }: { value: T
   )
 }
 
-export function Select({ value, set, options, label, hide }: { value: string; set: (v: string) => void; options: string[]; label: string; hide?: boolean }) {
+export function Select({ value, set, options, label, hide }: { value: string; set: (v: string) => void; options: (string | [value: string, text: string])[]; label: string; hide?: boolean }) {
   return (
     <label className="field select">{!hide && <span>{label}</span>}
-      <select value={value} aria-label={hide ? label : undefined} onChange={(e) => { sound.press(); set(e.target.value) }}>{options.map((o) => <option key={o}>{o}</option>)}</select>
+      <select value={value} aria-label={hide ? label : undefined} onChange={(e) => { sound.press(); set(e.target.value) }}>{options.map((o) => { const [v, t] = typeof o === 'string' ? [o, o] : o; return <option key={v} value={v}>{t}</option> })}</select>
     </label>
   )
 }
@@ -163,7 +163,8 @@ export function Meter({ v, label, n = 28 }: { v: number; label: string; n?: numb
   return <span className="meter" role="img" aria-label={label}>{Array.from({ length: n }, (_, i) => <i key={i} className={i < Math.round(v * n) ? 'on' : ''} style={{ ['--i' as string]: i }} />)}</span>
 }
 
-export function Path({ children }: { children: string }) {
+export function Path({ children: said }: { children: string }) {
+  const children = /^[a-z]:|^\\\\/i.test(said) ? said.replaceAll('/', '\\') : said
   const [ok, set] = useState(false)
   return (
     <span className="path"><code>{children}</code>
@@ -211,18 +212,26 @@ export const Plate = ({ children, className = '', label }: { children: ReactNode
   <aside className={`plate ${className}`} data-well aria-label={label}><div className="rise">{children}</div></aside>
 )
 
-export function Dialog({ open, close, title, children, wide, foot }: { open: boolean; close: () => void; title: string; children: ReactNode; wide?: boolean; foot?: ReactNode }) {
+/** `stay` says why it can’t be closed yet, such as a key that nobody has written down. */
+export function Dialog({ open, close, title, children, wide, foot, stay }: { open: boolean; close: () => void; title: string; children: ReactNode; wide?: boolean; foot?: ReactNode; stay?: string | false }) {
   const r = useRef<HTMLDialogElement>(null), id = useId()
   useEffect(() => {
     const d = r.current!
     if (open && !d.open) d.showModal()
     if (!open && d.open) d.close()
   }, [open])
+  // Enter in a field does what the main button does.
+  const enter = (e: React.KeyboardEvent) => {
+    const t = e.target as HTMLInputElement
+    if (e.key !== 'Enter' || t.tagName !== 'INPUT' || t.form || ['checkbox', 'radio', 'search'].includes(t.type)) return
+    e.preventDefault()
+    r.current!.querySelector<HTMLButtonElement>('footer .btn.main:not([aria-disabled=true])')?.click()
+  }
   return (
-    <dialog ref={r} className={wide ? 'wide' : ''} aria-labelledby={id} onClose={close} {...{ closedby: 'any' }}>
+    <dialog ref={r} className={wide ? 'wide' : ''} aria-labelledby={id} onClose={close} onKeyDown={enter} {...{ closedby: stay ? 'none' : 'any' }}>
       {open && <>
         <header><h2 id={id} className="title small">{title}</h2>
-          <button type="button" className="mini" aria-label="Close" data-tip="Close (Esc)" onClick={() => r.current?.close()}><Icon n="cross" size={14} /></button></header>
+          {!stay && <button type="button" className="mini" aria-label="Close" data-tip="Close (Esc)" onClick={() => r.current?.close()}><Icon n="cross" size={14} /></button>}</header>
         <div className="dialog-body">{children}</div>
         {foot && <footer>{foot}</footer>}
       </>}
@@ -231,13 +240,15 @@ export function Dialog({ open, close, title, children, wide, foot }: { open: boo
 }
 
 /** One tooltip for everything with data-tip. Safety tips (data-must) stay on when tips are off. */
-export function Tips() {
-  const r = useRef<HTMLDivElement>(null), on = use((s) => s.tips)
+export function Tips({ on }: { on: boolean }) {
+  const r = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const tip = r.current!
     let timer = 0, warm = 0
     let at: Element | null = null
-    const hide = () => { clearTimeout(timer); if (tip.matches(':popover-open')) { tip.hidePopover(); warm = performance.now() } at = null }
+    // “One moment” goes away together with the wait.
+    const said = new MutationObserver(() => { const t = at?.getAttribute('data-tip'); if (t) tip.textContent = t; else hide() })
+    const hide = () => { clearTimeout(timer); said.disconnect(); if (tip.matches(':popover-open')) { tip.hidePopover(); warm = performance.now() } at = null }
     const show = (el: Element, delay: number) => {
       if (el === at) { clearTimeout(timer); if (tip.matches(':popover-open')) return }
       const text = el.getAttribute('data-tip')
@@ -249,10 +260,18 @@ export function Tips() {
         // a modal dialog is in the top layer, so the tip has to be shown after it
         tip.textContent = text
         tip.showPopover()
-        const b = el.getBoundingClientRect(), t = tip.getBoundingClientRect(), above = b.top - t.height - 10 > 6
-        tip.style.left = Math.max(8, Math.min(innerWidth - t.width - 8, b.left + b.width / 2 - t.width / 2)) + 'px'
-        tip.style.top = (above ? b.top - t.height - 9 : b.bottom + 9) + 'px'
-        tip.dataset.side = above ? 'up' : 'down'
+        said.observe(el, { attributes: true, attributeFilter: ['data-tip'] })
+        // Pages slide in, so for a moment the tip has to follow what it belongs to.
+        const until = performance.now() + 700
+        const place = () => {
+          if (at !== el || !tip.matches(':popover-open')) return
+          const b = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, above = b.top - h - 10 > 6
+          tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, b.left + b.width / 2 - w / 2)) + 'px'
+          tip.style.top = (above ? b.top - h - 9 : b.bottom + 9) + 'px'
+          tip.dataset.side = above ? 'up' : 'down'
+          if (performance.now() < until) requestAnimationFrame(place)
+        }
+        place()
       }, performance.now() - warm < 300 ? 0 : delay)
     }
     const over = (e: Event) => {

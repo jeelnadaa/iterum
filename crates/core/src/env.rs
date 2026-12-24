@@ -312,8 +312,9 @@ pub fn before(m: &Machine, c: &Change) -> Result<Before> {
         }
         Change::RemovePath { path, .. } => {
             let (old, expands) = old(PATH).unwrap_or_default();
-            match split(&old).iter().position(|e| e.eq_ignore_ascii_case(path)) {
-                Some(index) => Before { existed: true, index, expands, ..Default::default() },
+            // Of two equal entries the later one goes. It never had a say.
+            match split(&old).iter().rposition(|e| e.eq_ignore_ascii_case(path)) {
+                Some(index) => Before { existed: true, index, expands, value: old.clone(), ..Default::default() },
                 None => Before { same: true, ..Default::default() },
             }
         }
@@ -387,7 +388,8 @@ pub fn revert(m: &Machine, c: &Change, b: &Before) -> Result<()> {
         Change::RemovePath { path, .. } => {
             let (old, expands) = get(&k, PATH).unwrap_or((String::new(), b.expands));
             let mut v = split(&old);
-            if !v.iter().any(|e| e.eq_ignore_ascii_case(path)) {
+            let times = |v: &[String]| v.iter().filter(|e| e.eq_ignore_ascii_case(path)).count();
+            if times(&v) == 0 || times(&v) < times(&split(&b.value)) {
                 v.insert(b.index.min(v.len()), path.clone());
                 put(&k, PATH, &join(&v), expands)?;
             }
@@ -471,6 +473,13 @@ mod tests {
         revert(m, &gone, &b).unwrap();
         assert_eq!(r.path(), r#"C:\one;"C:\with;semi";%USERPROFILE%\bin;C:\theirs"#);
         assert!(get(&open(m, USER).unwrap(), PATH).unwrap().1, "it still fills in %NAMES%");
+        // Listed twice: the later one goes, and undo brings that one back.
+        put(&open(m, USER).unwrap(), PATH, r"C:\one;C:\two;c:\ONE", true).unwrap();
+        let twice = Change::RemovePath { scope: USER.into(), path: r"C:\one".into() };
+        let b = apply(m, &twice).unwrap();
+        assert_eq!(r.path(), r"C:\one;C:\two");
+        revert(m, &twice, &b).unwrap();
+        assert_eq!(r.path(), r"C:\one;C:\two;C:\one");
     }
 
     #[test]

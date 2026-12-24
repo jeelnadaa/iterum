@@ -4,6 +4,8 @@ use crate::items::*;
 use crate::{win, machine::Machine};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use regex::Regex;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -27,7 +29,7 @@ pub struct Repository {
 impl Repository {
     /// Cloning would bring everything back.
     pub fn is_elsewhere(&self) -> bool {
-        self.known && !self.remotes.is_empty() && !self.commit.is_empty() && self.changed + self.untracked + self.unpushed + self.stashes == 0 && self.ignored.is_empty()
+        self.known && !self.remotes.is_empty() && self.remotes.iter().all(|r| safe_remote(&r.1)) && !self.commit.is_empty() && self.changed + self.untracked + self.unpushed + self.stashes == 0 && self.ignored.is_empty()
     }
 }
 
@@ -84,13 +86,21 @@ pub fn inspect(dir: &Path) -> Repository {
     r
 }
 
+/// An address on another computer that Git may fetch from. A folder on this one, or on a drive next to
+/// it, is erased together with it.
+pub fn safe_remote(u: &str) -> bool {
+    static SSH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+$").expect("valid"));
+    let plain = !u.starts_with('-') && !u.contains("::") && !u.contains(['\n', '\0']);
+    plain && (url::Url::parse(u).is_ok_and(|u| matches!(u.scheme(), "https" | "http" | "ssh") && u.has_host()) || SSH.is_match(u))
+}
+
 fn remotes(config: &str) -> Vec<(String, String)> {
     let (mut out, mut name) = (vec![], None);
     for l in config.lines().map(str::trim) {
         if l.starts_with('[') {
             name = l.strip_prefix("[remote \"").and_then(|r| r.strip_suffix("\"]")).map(str::to_string);
         } else if let (Some(n), Some(u)) = (&name, l.strip_prefix("url").and_then(|u| u.trim_start().strip_prefix('='))) {
-            out.push((n.clone(), clean_url(u.trim())));
+            out.push((n.clone(), clean_url(&u.trim().trim_matches('"').replace("\\\\", "\\"))));
         }
     }
     out
@@ -229,7 +239,7 @@ pub fn satisfies(have: &str, want: &str) -> bool {
             } else if c.starts_with('^') {
                 ge(&n) && same(&n, if n[0] == 0 { 2 } else { 1 })
             } else if c.starts_with('~') {
-                ge(&n) && same(&n, n.len().saturating_sub(1).max(1).min(2))
+                ge(&n) && same(&n, n.len().saturating_sub(1).clamp(1, 2))
             } else {
                 same(&n, n.len())
             }
@@ -255,7 +265,7 @@ pub fn item(m: &Machine, dir: &Path, bytes: u64, files: u64, newest: i64) -> Ite
             why.push(format!("{} only on this PC.", s(r.stashes, "stash exists", "stashes exist")));
         }
         if !r.ignored.is_empty() {
-            why.push(format!("Git ignores {}, so only this PC has it.", r.ignored[0]));
+            why.push(format!("Git ignores {}, so only this PC has it. It is saved too, encrypted like everything else.", r.ignored[0]));
         }
         if r.remotes.is_empty() {
             why.push("It has no online copy.".into());
@@ -267,7 +277,7 @@ pub fn item(m: &Machine, dir: &Path, bytes: u64, files: u64, newest: i64) -> Ite
     } else {
         why.push("A project without version control.".into());
     }
-    let mut i = Item {
+    Item {
         id: format!("project:{}:{}", slug(&name), tag(&dir.to_string_lossy())),
         kind: Kind::Project,
         tab: Tab::Files,
@@ -287,13 +297,7 @@ pub fn item(m: &Machine, dir: &Path, bytes: u64, files: u64, newest: i64) -> Ite
         facts: serde_json::json!({ "repository": r, "mode": if elsewhere { "reference" } else { "full" } }),
         parts: vec![Part { role: "files".into(), location: format!("loc:project-{}", tag(&dir.to_string_lossy())), path: dir.into(), bytes, files, ..Default::default() }],
         ..Default::default()
-    };
-    if let Some(r) = &r
-        && !r.ignored.is_empty()
-    {
-        i.limits.push(Limit { code: None, text: format!("Contains secrets: {}", r.ignored.iter().take(3).cloned().collect::<Vec<_>>().join(", ")) });
     }
-    i
 }
 
 /// A folder that is a project even without Git.
@@ -348,7 +352,12 @@ mod tests {
         let r = inspect(&p);
         assert!(r.known && r.unpushed == 1 && !r.is_elsewhere(), "{r:?}");
         g(&p, &["push", "origin", "main"]);
+        assert!(inspect(&p).unpushed == 0 && !inspect(&p).is_elsewhere(), "a folder on this PC is not elsewhere");
+        g(&p, &["remote", "set-url", "origin", "https://example.com/app.git"]);
         assert!(inspect(&p).is_elsewhere(), "{:?}", inspect(&p));
+        g(&p, &["remote", "add", "stick", r"E:\app.git"]);
+        assert!(!inspect(&p).is_elsewhere() && inspect(&p).remotes[1].1 == r"E:\app.git", "{:?}", inspect(&p));
+        g(&p, &["remote", "remove", "stick"]);
         // Each kind of local work alone is enough to keep it from being treated as safe.
         fs::write(p.join("b"), "").unwrap();
         assert_eq!(inspect(&p).untracked, 1);

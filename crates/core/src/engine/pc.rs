@@ -110,6 +110,13 @@ impl Engine {
                 let parts = recipes::parts(&m, r);
                 out(json!({ "recipe": r, "parts": parts.iter().map(|p| { let s = scan::some(&p.path, &p.include, &p.exclude); json!({ "path": p.path, "files": s.files, "bytes": s.bytes }) }).collect::<Vec<_>>() }))
             }
+            "recipe_read" => {
+                let p: PathBuf = a.get("path")?;
+                if std::fs::metadata(&p)?.len() > 256 << 10 {
+                    return Err(Error::new(Code::FormatUnsupported, "that file is too large to be a recipe"));
+                }
+                out(String::from_utf8(std::fs::read(&p)?).map_err(|_| Error::new(Code::FormatUnsupported, "that file is no text"))?)
+            }
             "recipe_keep" => out(own::keep_recipe(&self.db, &a.s("yaml")?)?),
             "recipe_remove" => {
                 let id = a.s("id")?;

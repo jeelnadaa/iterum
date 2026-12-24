@@ -141,6 +141,8 @@ pub struct Question {
     pub name: String,
     pub text: String,
     pub options: Vec<places::Choice>,
+    /// The files a conflict is about, as many as somebody would look through.
+    pub files: Vec<crate::files::Clash>,
     pub count: u64,
     pub bytes: u64,
 }
@@ -708,7 +710,7 @@ impl Maker<'_> {
                 st.notes.push(Limit { code: None, text: format!("{} left out, because the folders are not on this PC: {}.", count(dead.len() as u64, "PATH entry is", "PATH entries are"), dead.join(", ")) });
             }
             if secrets > 0 && scope == env::USER {
-                st.notes.push(Limit { code: None, text: format!("{} that look like secrets are not brought back this way.", count(secrets, "variable", "variables")) });
+                st.notes.push(Limit { code: None, text: format!("{} not brought back this way.", count(secrets, "variable looks like a secret and is", "variables look like secrets and are")) });
             }
         }
     }
@@ -824,7 +826,7 @@ impl Maker<'_> {
             // A newer file here is never replaced by a general rule.
             let newer = p.clashes.iter().filter(|c| c.here_is_newer && !choices.each.contains_key(&c.path) && choices.of(&c.path) == Some(Conflict::Replace)).count() as u64;
             if !open.is_empty() {
-                out.push(Question { kind: "conflict".into(), about: s.id.clone(), name: s.name.clone(), text: format!("{} already here, but different.", count(open.len() as u64, "file is", "files are")), count: open.len() as u64, bytes: open.iter().map(|c| c.saved_size).sum(), ..Default::default() });
+                out.push(Question { kind: "conflict".into(), about: s.id.clone(), name: s.name.clone(), text: format!("{} already here, but different.", count(open.len() as u64, "file is", "files are")), count: open.len() as u64, bytes: open.iter().map(|c| c.saved_size).sum(), files: open.iter().take(500).map(|c| (*c).clone()).collect(), ..Default::default() });
             }
             if newer > 0 {
                 s.notes.push(Limit { code: Some(Code::ModifiedSince), text: format!("{} newer here than in the backup. The newer one is kept in quarantine.", count(newer, "file is", "files are")) });

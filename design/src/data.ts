@@ -1,7 +1,6 @@
 // Everything here is invented. No real person, account, computer or backup.
 import type { IconName } from './ui/icons'
-
-export type Mark = 'ok' | 'warn' | 'bad' | 'wait' | 'off'
+import type { Mark } from './ui/kit'
 
 export interface Task {
   id: string; title: string; why: string; level: 2 | 3; section: string; skip: string; icon: IconName

@@ -589,7 +589,7 @@ pub fn generate(length: usize, symbols: bool) -> Zeroizing<String> {
                 }
             }
         }
-        let has = |f: fn(&u8) -> bool| s.as_bytes().iter().any(|b| f(b));
+        let has = |f: fn(&u8) -> bool| s.as_bytes().iter().any(&f);
         if has(u8::is_ascii_lowercase) && has(u8::is_ascii_uppercase) && has(u8::is_ascii_digit) && (!symbols || has(u8::is_ascii_punctuation)) {
             return s;
         }

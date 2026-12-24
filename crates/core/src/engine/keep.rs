@@ -421,8 +421,21 @@ impl Engine {
             }
             Where::S3(Bucket { bucket, .. }) => auto = bucket.clone(),
         }
+        let folder = match &at {
+            Where::Folder { path } => path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            _ => String::new(),
+        };
         if auto.is_empty() {
-            auto = "Backup".into();
+            auto = if folder.is_empty() { "Backup".into() } else { folder.clone() };
+        }
+        // Two places with one name can't be told apart when it matters.
+        let others = storage::list(&self.db).unwrap_or_default();
+        let taken = |n: &str| others.iter().any(|o| o.at != at && o.name.eq_ignore_ascii_case(n));
+        if taken(&auto) && !folder.is_empty() && !auto.contains(&folder) {
+            auto = format!("{auto}, {folder}");
+        }
+        if taken(&auto) {
+            auto = (2..).map(|n| format!("{auto} {n}")).find(|n| !taken(n)).expect("one is free");
         }
         Place { id: storage::new_id(), name: if name.trim().is_empty() { auto } else { name }, at, repo: String::new(), volume, cloud, last_backup: 0, last_verified: 0, last_good: false, seen: vec![], remembered: false, imported: false }
     }
@@ -848,6 +861,11 @@ impl Engine {
 
     fn backup(self: &Arc<Self>, a: &Args, r: &Running, scheduled: bool) -> Result<Value> {
         let old = a.or::<String>("from")? == "old";
+        // A few hundred bytes, in a second or two, and useful before anything was looked at.
+        let small = a.or::<String>("only")? == "vault";
+        if small && (old || !self.vault.exists()) {
+            return Err(Error::new(Code::NeverSeen, "there is no vault here yet"));
+        }
         let id = a.s("place")?;
         let repo = self.repo(&id)?;
         let mut p = storage::get(&self.db, &id)?;
@@ -856,6 +874,7 @@ impl Engine {
         }
         let fresh = !scheduled && !a.or::<bool>("scan")?;
         let mut seen = match self.seen(a) {
+            _ if small => Arc::new(Seen { machine: (*self.look_again()).clone(), ..Default::default() }),
             Ok(s) if fresh || old => s,
             _ => self.scan(r, None)?,
         };
@@ -878,13 +897,13 @@ impl Engine {
         let environment = if old { seen.environment.clone() } else { env::read(&m, &seen.scan.items) };
         let mut c = self.choices(a, &seen)?;
         let reread = format!("reread:{id}");
-        c.reread |= self.db.get(&reread)?.unwrap_or(false);
+        c.reread |= self.db.get(&reread)?.unwrap_or(false) && !small;
         let mut records = BTreeMap::new();
         let vault = if old { None } else { self.vault.sealed()? };
         if let Some(v) = &vault {
             records.insert("vault".to_string(), v.clone());
         }
-        if s.backup.with_settings && !old {
+        if s.backup.with_settings && !old && !small {
             records.insert("settings".into(), serde_json::to_vec(&own::export(&self.db)?)?);
         }
         let hoped: scan::Saved = seen.scan.items.iter().filter(|i| i.selected).map(|i| (i.id.clone(), vec![])).collect();
@@ -906,8 +925,14 @@ impl Engine {
         let done = done?;
         let hex = done.snapshot.hex();
         // From here on the backup exists, whatever a check says about it.
-        self.db.unset(&reread)?;
-        if !old {
+        if small {
+            if let Some(v) = &vault {
+                self.vault.mark_saved(&self.db, v)?;
+            }
+        } else {
+            self.db.unset(&reread)?;
+        }
+        if !old && !small {
             p.last_backup = done.snapshot.time;
             self.db.set("last", &Last { snapshot: hex.clone(), place: id.clone(), items: done.items })?;
             self.db.set("met", &seen.scan.items.iter().map(|i| &i.id).chain(&met).collect::<HashSet<_>>())?;
@@ -1025,7 +1050,7 @@ impl Engine {
         });
         c.counts.clear();
         for d in &c.rows {
-            *c.counts.entry(d.change.clone()).or_default() += 1;
+            *c.counts.entry(d.group.clone()).or_default() += 1;
         }
         Ok(c)
     }
@@ -1296,7 +1321,7 @@ impl Engine {
             }
             held.extend(self.db.get::<Vec<Known>>(&format!("known:{}", p.id))?.unwrap_or_default().into_iter().filter(mine).map(|k| (p.clone(), k)));
         }
-        let newest = held.iter().max_by_key(|h| h.1.time).map(|h| h.1.clone());
+        let newest = held.iter().filter(|h| h.1.files > 0).max_by_key(|h| h.1.time).map(|h| h.1.clone());
         let holds: Vec<&(Place, Known)> = held.iter().filter(|h| newest.as_ref().is_some_and(|n| n.same(&h.1))).collect();
         let open = holds.iter().find_map(|h| Some((self.repo(&h.0.id).ok()?, h.1.id.clone())));
         let mut saved = scan::Saved::default();
@@ -1336,7 +1361,7 @@ impl Engine {
             f.unread = problems.iter().take(200).map(|p| format!("{}: {}", p.path, p.message)).collect();
             let c = self.changed(repo, &snap, &seen)?;
             f.changed = c.rows.iter().filter(|d| d.group == "files").count() as u64;
-            f.network_drivers = Some(man.items.iter().any(|i| i.kind == Kind::Driver && i.selected && i.facts["driver"]["class"].as_str().is_some_and(|c| c.eq_ignore_ascii_case("net")))).filter(|_| man.hardware.known);
+            f.network_drivers = man.hardware.known.then(|| man.items.iter().any(|i| i.kind == Kind::Driver && i.selected && i.facts["driver"]["class"].as_str().is_some_and(|c| c.eq_ignore_ascii_case("net"))));
             let before: HashSet<String> = man.items.iter().map(|i| i.id.clone()).collect();
             f.newer = scan::newer(&before, &seen.scan).iter().filter(|i| i.selected).map(|i| i.name.clone()).collect();
         }

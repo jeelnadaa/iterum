@@ -390,7 +390,9 @@ impl Engine {
                 NOTHING
             }
             "show" => {
-                win::show_in_folder(&a.get::<PathBuf>("path")?)?;
+                // Without a path: Iterum's own folder.
+                let p = a.or::<PathBuf>("path")?;
+                win::show_in_folder(if p.as_os_str().is_empty() { &self.data } else { &p })?;
                 NOTHING
             }
             "log" => {

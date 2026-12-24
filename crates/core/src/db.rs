@@ -96,6 +96,12 @@ impl Db {
         Ok(())
     }
     /// What was changed, when, and with which rights. Callers never pass secrets.
+    /// A whole copy in one file, before an update changes how the records look.
+    pub fn copy_to(&self, to: &Path) -> Result<()> {
+        let _ = std::fs::remove_file(to);
+        sql(self.lock().execute("vacuum into ?1", [to.display().to_string()]))?;
+        Ok(())
+    }
     pub fn note(&self, area: &str, message: &str, admin: bool) {
         let _ = self.lock().execute("insert into log values (?1, ?2, ?3, ?4)", params![now(), area, message, admin]);
     }

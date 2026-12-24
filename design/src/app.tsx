@@ -169,6 +169,6 @@ export function App() {
   }
   return (<>
     {a === 'welcome' ? <Welcome step={b} /> : <div className="app"><Bar /><Rail /><main key={path.startsWith('backups/new') || path.startsWith('restore/wizard') ? path : a + (b ?? '')}>{screens[a] ?? <Lost />}</main></div>}
-    <Find open={dialog === 'find'} /><Updates which={dialog} /><Toasts /><Tips />
+    <Find open={dialog === 'find'} /><Updates which={dialog} /><Toasts /><Tips on={use((s) => s.tips)} />
   </>)
 }

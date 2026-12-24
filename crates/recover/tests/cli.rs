@@ -43,7 +43,7 @@ fn made(at: &Path) -> (Arc<Repo>, RecoveryKey) {
 
     let w = Writer::new(&r);
     let big: Vec<u8> = (0..3_000_000u32).flat_map(|n| (n ^ (n >> 7)).to_le_bytes()).collect();
-    let deep = w.tree(&Tree { nodes: vec![file(&w, "note.txt", b"deep"), file(&w, "empty", b"")], ..Default::default() }).unwrap();
+    let deep = w.tree(&Tree { nodes: vec![file(&w, "note.txt", b"deep"), file(&w, "empty", b"")] }).unwrap();
     let docs = w
         .tree(&Tree {
             nodes: vec![
@@ -53,10 +53,9 @@ fn made(at: &Path) -> (Arc<Repo>, RecoveryKey) {
                 file(&w, "CON", b"device"),
                 Node { name: "link".into(), kind: NodeKind::Link, target: Some("C:\\Windows".into()), ..Default::default() },
             ],
-            ..Default::default()
         })
         .unwrap();
-    let one = w.tree(&Tree { nodes: vec![file(&w, "todo.txt", b"milk")], ..Default::default() }).unwrap();
+    let one = w.tree(&Tree { nodes: vec![file(&w, "todo.txt", b"milk")] }).unwrap();
     let root = |name: &str, tree, single| Root { location: format!("loc:{name}"), name: name.into(), original: format!("C:\\Users\\sam\\{name}"), known_folder: None, volume: Default::default(), tree, single, files: 1, bytes: 1 };
     let vault_blob = w.blob(&v.bytes().unwrap()).unwrap();
     w.flush().unwrap();

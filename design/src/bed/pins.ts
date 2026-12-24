@@ -373,12 +373,17 @@ export class Pins implements Engine {
   /** On a slow graphics card, draw fewer pixels and refresh shadows less often. Pins stay in step. */
   private pace(gap: number) {
     if (gap <= 0) return
+    // Windows slows down a window that is covered or not in use. That says nothing about the PC.
+    if (document.hidden || !document.hasFocus()) { this.changed = this.frames; this.poor = 0; return }
     this.gap += (Math.min(gap, 0.1) - this.gap) * 0.06 // one long hiccup is not a slow PC
     if (this.frames - this.changed < 50) return
-    if (this.level < 2) { if (this.gap > 0.024) { this.level++; this.changed = this.frames; this.gap = 0.0167; this.resize() } }
-    // still under 30 frames a second with everything turned down: say so, once
-    else if (this.gap > 0.034 && !this.told) { this.told = true; queueMicrotask(this.slow) }
+    if (this.level < 2) { if (this.gap > 0.024) { this.level++; this.changed = this.frames; this.gap = 0.0167; this.resize() } return }
+    // Everything is turned down. Say so once, but only after five more seconds below 30 frames.
+    const t = Math.min(gap, 0.25)
+    this.poor = Math.max(0, this.poor + (gap > 0.034 ? t : -2 * t))
+    if (this.poor > 5 && !this.told) { this.told = true; queueMicrotask(this.slow) }
   }
+  private poor = 0
   private told = false
   private gap = 0.0167; private level = 0; private changed = 0
 

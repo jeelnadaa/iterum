@@ -201,8 +201,8 @@ No stock media and no generated images. The built page makes no requests to othe
 ## 14. Run it
 
 ```
-npm --prefix design install
-npm --prefix design run dev     # http://127.0.0.1:4180
+npm install
+npm run design     # http://127.0.0.1:4180
 npm --prefix design run build   # type check and build
 ```
 

@@ -141,13 +141,14 @@ impl Desk<'_> {
         if !allowed {
             return Err(Error::new(Code::PolicyBlocked, "that file is not part of this export"));
         }
-        let r = self.import(file, &w.name)?;
+        let r = self.import(file, &w.name, true)?;
         self.end(id)?;
         self.db.note("passwords", &format!("took {} from {}", count(r.new + r.differs, "entry", "entries"), w.browser), false);
         Ok(r)
     }
-    /// The same for a file the person picked, such as the export of a password manager.
-    pub fn import(&self, file: &Path, folder: &str) -> Result<Taken> {
+    /// The same for a file the person picked, such as the export of a password manager. That one
+    /// is theirs, so it stays unless `delete` is asked for.
+    pub fn import(&self, file: &Path, folder: &str, delete: bool) -> Result<Taken> {
         let bytes = zeroize::Zeroizing::new(std::fs::read(file)?);
         let mut x = read_csv(&bytes)?;
         let twins = self.vault.compare(&x.entries)?;
@@ -181,9 +182,11 @@ impl Desk<'_> {
             return Err(Error::new(Code::VerifyFailed, "not every password arrived in the vault, so the file was kept"));
         }
         t.cloud = storage::cloud_of(self.m, file);
-        match shred(file) {
-            Ok(()) => t.deleted = true,
-            Err(e) => t.left = Some(format!("{}: {}", file.display(), e.message)),
+        if delete {
+            match shred(file) {
+                Ok(()) => t.deleted = true,
+                Err(e) => t.left = Some(format!("{}: {}", file.display(), e.message)),
+            }
         }
         Ok(t)
     }
