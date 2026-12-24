@@ -1078,6 +1078,7 @@ dependencies = [
  "futures-util",
  "iterum-format",
  "junction",
+ "memchr",
  "object_store",
  "proptest",
  "rayon",

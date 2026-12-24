@@ -111,6 +111,8 @@ pub struct Job {
     pub total_bytes: u64,
     /// Drive mount → the same drive as it was a moment ago, for files that are in use.
     pub shadows: HashMap<PathBuf, PathBuf>,
+    /// What already went wrong while the job was prepared.
+    pub early: Vec<Problem>,
 }
 
 struct Run<'a> {
@@ -139,7 +141,7 @@ pub fn run(repo: &Arc<Repo>, m: &Machine, job: &Job, ctl: &Control, tell: &(dyn 
         tell,
         p: Mutex::new((Progress { total_files: job.total_files, total_bytes: job.total_bytes, ..Default::default() }, Instant::now() - Duration::from_secs(1))),
         stats: Mutex::default(),
-        problems: Mutex::default(),
+        problems: Mutex::new(job.early.clone()),
         links: Mutex::default(),
         live: AtomicU64::new(0),
     };
@@ -178,6 +180,7 @@ pub fn run(repo: &Arc<Repo>, m: &Machine, job: &Job, ctl: &Control, tell: &(dyn 
             known_folder: root.known_folder.clone(),
             volume: m.drive_of(&root.path).map(|d| serde_json::to_value(&d.volume)).transpose()?.unwrap_or_default(),
             tree,
+            single: !root.path.is_dir(),
             files: s.files - was.files,
             bytes: s.bytes - was.bytes,
         });

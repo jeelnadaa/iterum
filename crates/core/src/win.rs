@@ -554,6 +554,23 @@ pub fn clear_clipboard_if(turn: u32) {
     }
 }
 
+/// Tells running programs about fonts that came or went.
+pub fn announce_fonts(files: &[PathBuf], here: bool) {
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        for f in files {
+            let n = HSTRING::from(f.as_os_str());
+            if here {
+                AddFontResourceExW(&n, FONT_RESOURCE_CHARACTERISTICS(0), None);
+            } else {
+                let _ = RemoveFontResourceExW(&n, 0, None);
+            }
+        }
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_FONTCHANGE, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 1000, None);
+    }
+}
+
 // ---- programs --------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Default)]
@@ -680,9 +697,62 @@ pub fn run_in<S: AsRef<OsStr>>(exe: impl AsRef<OsStr>, args: &[S], dir: Option<&
     Ok(r)
 }
 
-/// Runs an installer in view and waits until it and everything it started has ended,
-/// because many installers hand over to another process and exit early.
-pub fn run_tree<S: AsRef<OsStr>>(exe: &Path, args: &[S], limit: Duration) -> Result<Ran> {
+/// Runs a program without a window. Unlike [`run`], what it started keeps running afterwards, which
+/// matters for package managers whose installers open the new app.
+pub fn run_plain<S: AsRef<OsStr>>(exe: impl AsRef<OsStr>, args: &[S], dir: Option<&Path>, limit: Duration) -> Result<Ran> {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex};
+    let exe = exe.as_ref();
+    let mut c = Command::new(find_program(exe).ok_or_else(|| Error::new(Code::NeverSeen, format!("{} is not on this PC", exe.to_string_lossy())))?);
+    c.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW.0);
+    c.env_clear().envs(fresh_environment());
+    if let Some(d) = dir {
+        c.current_dir(d);
+    }
+    let mut p = c.spawn().map_err(|e| Error::from(e).at(exe.to_string_lossy()))?;
+    let read = |mut r: Box<dyn Read + Send>| {
+        let all = Arc::new(Mutex::new(Vec::new()));
+        let to = all.clone();
+        let t = std::thread::spawn(move || {
+            let mut b = [0; 8192];
+            while let Ok(n @ 1..) = r.read(&mut b) {
+                let mut a = to.lock().unwrap();
+                if a.len() < 64 << 20 {
+                    a.extend_from_slice(&b[..n]);
+                }
+            }
+        });
+        (all, t)
+    };
+    let (o, e) = (read(Box::new(p.stdout.take().expect("piped"))), read(Box::new(p.stderr.take().expect("piped"))));
+    let start = Instant::now();
+    let mut r = Ran::default();
+    loop {
+        if let Some(s) = p.try_wait()? {
+            r.code = s.code().unwrap_or(-1);
+            break;
+        }
+        if start.elapsed() > limit {
+            (r.timed_out, r.code) = (true, -1);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    // An app that was opened can hold on to the pipes for ever, so only the rest is awaited.
+    let end = Instant::now();
+    while !(o.1.is_finished() && e.1.is_finished()) && end.elapsed() < Duration::from_secs(1) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    (r.out, r.err) = (text(o.0.lock().unwrap().clone()), text(e.0.lock().unwrap().clone()));
+    Ok(r)
+}
+
+/// Runs an installer in view and waits until it and everything it started has ended, because many
+/// installers hand over to another process and exit early. `enough` ends the wait sooner once the
+/// first process is gone, for installers that open their app at the end.
+pub fn run_tree<S: AsRef<OsStr>>(exe: &Path, args: &[S], limit: Duration, enough: &dyn Fn() -> bool) -> Result<Ran> {
     let mut p = std::process::Command::new(exe).args(args).spawn().map_err(|e| Error::from(e).at(exe.display()))?;
     let job = Job::new(false);
     if let Some(j) = &job {
@@ -690,10 +760,12 @@ pub fn run_tree<S: AsRef<OsStr>>(exe: &Path, args: &[S], limit: Duration) -> Res
     }
     let start = Instant::now();
     let mut r = Ran { code: -1, ..Default::default() };
+    let mut turn = 0u32;
     loop {
         if let Some(s) = p.try_wait()? {
             r.code = s.code().unwrap_or(-1);
-            if job.as_ref().is_none_or(|j| j.active() == 0) {
+            turn += 1;
+            if job.as_ref().is_none_or(|j| j.active() == 0) || (turn.is_multiple_of(20) && enough()) {
                 return Ok(r);
             }
         }
@@ -702,6 +774,91 @@ pub fn run_tree<S: AsRef<OsStr>>(exe: &Path, args: &[S], limit: Duration) -> Res
             return Ok(r); // It keeps running: ending an installer halfway does more harm.
         }
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Splits arguments the way Windows programs do.
+pub fn split_args(s: &str) -> Vec<String> {
+    if s.trim().is_empty() {
+        return vec![];
+    }
+    let line = HSTRING::from(format!("x {}", s.trim()));
+    let mut n = 0;
+    unsafe {
+        let p = CommandLineToArgvW(&line, &mut n);
+        if p.is_null() {
+            return vec![];
+        }
+        let v = std::slice::from_raw_parts(p, n as usize).iter().skip(1).filter_map(|a| a.to_string().ok()).collect();
+        let _ = LocalFree(Some(HLOCAL(p as _)));
+        v
+    }
+}
+pub fn system_folder() -> PathBuf {
+    known_folder(&FOLDERID_System).unwrap_or_else(|| r"C:\Windows\System32".into())
+}
+/// Where Windows keeps an installed Store package, by its family name.
+pub fn package_folder(family: &str) -> Option<PathBuf> {
+    let pm = windows::Management::Deployment::PackageManager::new().ok()?;
+    let v = pm.FindPackagesByUserSecurityIdPackageFamilyName(&HSTRING::new(), &HSTRING::from(family)).ok()?;
+    let p = v.into_iter().next()?.InstalledPath().ok()?;
+    Some(PathBuf::from(p.to_os_string()))
+}
+
+// ---- the channel to the helper ----------------------------------------------------------
+
+/// A new pipe that only this account, Windows and administrators can open.
+pub fn pipe_server(name: &str) -> Result<std::fs::File> {
+    use std::os::windows::io::FromRawHandle;
+    use windows::Win32::System::Pipes::*;
+    let sid = my_sid().ok_or_else(|| Error::new(Code::Unknown, "Windows did not say who you are"))?;
+    let sddl = HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)(A;;GA;;;BA)"));
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut sd, None).map_err(err)?;
+        let a = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() };
+        let h = CreateNamedPipeW(&HSTRING::from(name), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 1 << 16, 1 << 16, 0, Some(&a));
+        let _ = LocalFree(Some(HLOCAL(sd.0)));
+        if h.is_invalid() {
+            return Err(last().at("the channel to the helper"));
+        }
+        Ok(std::fs::File::from_raw_handle(h.0))
+    }
+}
+/// Waits until the other side is there.
+pub fn pipe_wait(p: &std::fs::File, limit: Duration) -> Result<()> {
+    use windows::Win32::System::Pipes::*;
+    let h = HANDLE(p.as_raw_handle());
+    let start = Instant::now();
+    unsafe {
+        loop {
+            match ConnectNamedPipe(h, None) {
+                Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => break,
+                Err(e) if e.code() == ERROR_NO_DATA.to_hresult() => return Err(Error::new(Code::AdminRequired, "Iterum’s helper stopped right away")),
+                _ if start.elapsed() > limit => return Err(Error::new(Code::AdminRequired, "Iterum’s helper did not answer")),
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        SetNamedPipeHandleState(h, Some(&PIPE_WAIT), None, None).map_err(err)
+    }
+}
+/// The process at the other end.
+pub fn pipe_peer(p: &std::fs::File, i_am_server: bool) -> Result<u32> {
+    use windows::Win32::System::Pipes::*;
+    let (h, mut id) = (HANDLE(p.as_raw_handle()), 0);
+    unsafe { if i_am_server { GetNamedPipeClientProcessId(h, &mut id) } else { GetNamedPipeServerProcessId(h, &mut id) } }.map_err(err)?;
+    Ok(id)
+}
+/// Whether a process was started from this very file.
+pub fn same_program(process: u32, file: &Path) -> bool {
+    let mut b = [0u16; 1024];
+    let mut n = b.len() as u32;
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else { return false };
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(b.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(h);
+        let at = PathBuf::from(OsString::from_wide(&b[..n as usize]));
+        ok && matches!((at.canonicalize(), file.canonicalize()), (Ok(a), Ok(b)) if a == b)
     }
 }
 
@@ -750,8 +907,17 @@ fn shell_execute(verb: &str, what: &str, args: Option<&str>) -> Result<()> {
     if r.0 as isize > 32 { Ok(()) } else { Err(last().at(what)) }
 }
 
-/// Starts a program as administrator after Windows asked the person, and waits for it.
-pub fn run_as_admin(exe: &Path, args: &str) -> Result<i32> {
+/// A program that runs as administrator.
+pub struct Elevated(HANDLE);
+impl Drop for Elevated {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+/// Starts a program as administrator after Windows asked the person.
+pub fn start_as_admin(exe: &Path, args: &str) -> Result<Elevated> {
     com();
     let (v, f, a) = (HSTRING::from("runas"), HSTRING::from(exe.as_os_str()), HSTRING::from(args));
     let mut i = SHELLEXECUTEINFOW {
@@ -763,17 +929,8 @@ pub fn run_as_admin(exe: &Path, args: &str) -> Result<i32> {
         nShow: SW_HIDE.0,
         ..Default::default()
     };
-    unsafe {
-        ShellExecuteExW(&mut i).map_err(|e| {
-            if e.code().0 as u32 & 0xFFFF == ERROR_CANCELLED.0 { Error::new(Code::AdminRequired, "the Windows approval was declined") } else { err(e) }
-        })?;
-        WaitForSingleObject(i.hProcess, INFINITE);
-        let mut code = 0;
-        let r = GetExitCodeProcess(i.hProcess, &mut code);
-        let _ = CloseHandle(i.hProcess);
-        r.map_err(err)?;
-        Ok(code as i32)
-    }
+    unsafe { ShellExecuteExW(&mut i) }.map_err(|e| if e.code().0 as u32 & 0xFFFF == ERROR_CANCELLED.0 { Error::new(Code::AdminRequired, "the Windows approval was declined") } else { err(e) })?;
+    Ok(Elevated(i.hProcess))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -112,7 +112,7 @@ fn a_difficult_folder_comes_back_the_same_for_another_user_on_another_drive() {
 
     let t = target(&d.path().join("new"));
     let to = d.path().join("new/D/My documents");
-    let p = preview(&r, &s.roots[0].tree, &to).unwrap();
+    let p = preview(&r, &s.roots[0].tree, &to, &Default::default()).unwrap();
     assert_eq!((p.create, p.same, p.clashes.len()), (9, 0, 0), "eight files and a link");
     let o = t.restore(&r, &s, &to, &Choices::default()).unwrap();
     assert_eq!((o.created, o.problems.len()), (9, 0), "{:?}", o.problems);
@@ -196,9 +196,9 @@ fn different_files_are_never_overwritten_without_an_answer() {
     fs::write(to.join("same"), "same saved").unwrap();
     fs::write(to.join("stranger"), "mine").unwrap();
     let before = picture(&to);
-    let p = preview(&r, &s.roots[0].tree, &to).unwrap();
+    let p = preview(&r, &s.roots[0].tree, &to, &Default::default()).unwrap();
     assert_eq!((p.same, p.clashes.len(), p.clashes[0].here_is_newer), (1, 4, true));
-    let c = Choices { all: None, each: [("keep", Choice::Keep), ("replace", Choice::Replace), ("both", Choice::Both)].map(|(a, b)| (a.to_string(), b)).into() };
+    let c = Choices { all: None, each: [("keep", Choice::Keep), ("replace", Choice::Replace), ("both", Choice::Both)].map(|(a, b)| (a.to_string(), b)).into(), ..Default::default() };
     let o = t.restore(&r, &s, &to, &c).unwrap();
     assert_eq!((o.same, o.kept, o.replaced, o.created), (1, 1, 1, 1));
     assert_eq!((o.problems.len(), o.problems[0].code, o.problems[0].path.as_str()), (1, Code::ModifiedSince, "unanswered"));

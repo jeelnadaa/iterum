@@ -118,12 +118,13 @@ pub fn fill(m: &Machine, s: &str) -> Result<PathBuf> {
         };
         let Some(b) = base else { return no(format!("this PC has no “{role}”")) };
         b.join(rest.trim_start_matches(['\\', '/']))
+    } else if m.volumes.iter().any(|d| starts_with(Path::new(s), &d.mount)) {
+        PathBuf::from(s)
     } else {
         let (letter, rest) = split_old(s);
         match m.volumes.iter().find(|d| d.volume.letter.eq_ignore_ascii_case(&letter)) {
             Some(d) => d.mount.join(rest),
             None if letter.starts_with(r"\\") => PathBuf::from(s),
-            None if m.volumes.iter().any(|d| starts_with(Path::new(s), &d.mount)) => PathBuf::from(s),
             None => return no(format!("there is no drive {letter} on this PC")),
         }
     };

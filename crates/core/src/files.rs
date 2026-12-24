@@ -5,6 +5,7 @@ use crate::backup::{Control, Problem};
 use crate::db::{Db, sql};
 use crate::machine::Machine;
 use crate::{guard, quarantine, win};
+use iterum_format::repo::Root;
 use iterum_format::tree::{ChunkId, Node, NodeKind};
 use iterum_format::{Code, Error, Repo, Result, crypto, safe};
 use rayon::prelude::*;
@@ -32,8 +33,15 @@ pub enum Choice {
 pub struct Choices {
     pub all: Option<Choice>,
     pub each: BTreeMap<String, Choice>,
+    /// Parts of the folder that are left out or go somewhere else.
+    pub without: Vec<String>,
+    /// Only this one file.
+    pub only: Option<String>,
 }
 impl Choices {
+    pub fn leaves_out(&self, rel: &str) -> bool {
+        self.only.as_ref().is_some_and(|o| o != rel) || self.without.iter().any(|w| rel == w || rel.strip_prefix(w.as_str()).is_some_and(|r| r.starts_with('/')))
+    }
     pub fn of(&self, rel: &str) -> Option<Choice> {
         self.each.get(rel).copied().or(self.all)
     }
@@ -106,6 +114,22 @@ pub struct Restore<'a> {
     pub old_sid: Option<String>,
 }
 
+/// What to restore for a place in a snapshot, so that it ends up at `to`: the tree, the folder it
+/// goes into, and the choices. A single file is its folder and its name.
+pub fn locate(repo: &Repo, root: &Root, path: &str, to: &Path, choices: &Choices) -> Result<(ChunkId, PathBuf, Choices)> {
+    let gone = || Error::new(Code::NeverSeen, format!("“{path}” is not in this backup"));
+    let up = || to.parent().map(Into::into).ok_or_else(|| Error::new(Code::DestinationAmbiguous, "a file needs a folder to go to"));
+    if path.is_empty() {
+        return Ok((root.tree, if root.single { up()? } else { to.into() }, choices.clone()));
+    }
+    let n = repo.find(&root.tree, path)?.ok_or_else(gone)?;
+    if let Some(t) = n.tree {
+        return Ok((t, to.into(), choices.clone()));
+    }
+    let t = repo.find(&root.tree, path.rsplit_once('/').map_or("", |x| x.0))?.and_then(|n| n.tree).ok_or_else(gone)?;
+    Ok((t, up()?, Choices { only: Some(n.name), ..choices.clone() }))
+}
+
 fn target_name(n: &Node) -> (OsString, bool) {
     if safe::check_name(&n.name).is_ok() {
         // A name that is not valid text still comes back exactly, when nothing in it is dangerous.
@@ -170,9 +194,10 @@ fn is_same(p: &Path, meta: &fs::Metadata, n: &Node) -> bool {
     meta.is_file() && meta.len() == n.size && n.hash.is_some_and(|h| hash_file(p).is_ok_and(|x| x == h))
 }
 
-pub fn preview(repo: &Repo, tree: &ChunkId, dest: &Path) -> Result<Preview> {
+pub fn preview(repo: &Repo, tree: &ChunkId, dest: &Path, choices: &Choices) -> Result<Preview> {
     let (mut p, mut work) = (Preview::default(), vec![]);
     lay_out(repo, tree, dest, &mut p.renamed, &mut work)?;
+    work.retain(|w| !choices.leaves_out(&w.rel));
     enum Is {
         New(u64),
         Same,
@@ -254,6 +279,7 @@ impl Restore<'_> {
         let _awake = win::Awake::new();
         let (mut renamed, mut work) = (vec![], vec![]);
         lay_out(self.repo, tree, dest, &mut renamed, &mut work)?;
+        work.retain(|w| !choices.leaves_out(&w.rel));
         let mut before: HashMap<String, Row> = self.rows()?.into_iter().map(|r| (r.target.to_string_lossy().to_lowercase(), r)).collect();
         let mut seq = before.values().map(|r| r.seq).max().unwrap_or(0);
         let mut out = Outcome { differences: renamed.iter().map(|(a, b)| format!("{a} is now called {b}, because Windows does not allow the old name")).collect(), ..Default::default() };

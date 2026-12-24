@@ -41,6 +41,9 @@ pub struct Root {
     #[serde(default)]
     pub volume: serde_json::Value,
     pub tree: ChunkId,
+    /// The choice was a single file. It is the only thing in `tree`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub single: bool,
     pub files: u64,
     pub bytes: u64,
 }

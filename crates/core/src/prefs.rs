@@ -50,6 +50,9 @@ fn get(m: &Machine, s: &Setting) -> Option<Saved> {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Was(pub Option<Saved>);
 
+pub fn was(m: &Machine, id: &str) -> Was {
+    Was(LIST.iter().find(|s| s.id == id).and_then(|s| get(m, s)))
+}
 pub fn set(m: &Machine, v: &Saved) -> Result<Was> {
     let s = LIST.iter().find(|s| s.id == v.id).ok_or_else(|| Error::new(Code::PolicyBlocked, "that setting is not on Iterum’s list"))?;
     if m.build > 0 && m.build < s.from {

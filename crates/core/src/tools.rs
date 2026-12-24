@@ -152,31 +152,38 @@ fn unique(v: Vec<PathBuf>) -> Vec<PathBuf> {
 pub fn find(m: &Machine, projects: &[Item], apps: &mut Vec<Item>) -> Vec<Item> {
     let e = env::read(m, &[]);
     let a = Ask { m, path: env::folders(m), env: e.variables.iter().map(|v| (v.name.clone(), v.value.clone())).collect() };
-    let mut out: Vec<Item> = CATALOGUE
-        .par_iter()
-        .flat_map_iter(|t| {
-            let ones = match t.id.as_str() {
-                "python" => python(&a),
-                "java" => java(&a),
-                "node" => node(&a),
-                "rust" => rust(&a),
-                "dotnet" => dotnet(&a),
-                "go" => go(&a, t),
-                "uv" => uv(&a, t),
-                "pipx" => pipx(&a, t),
-                "conda" => conda(&a, t),
-                "android" => android(&a, t),
-                "ollama" => ollama(&a, t),
-                _ => generic(&a, t),
-            };
-            ones.into_iter().map(|o| to_item(&a, t, o)).collect::<Vec<_>>()
-        })
-        .collect();
+    let mut out: Vec<Item> = CATALOGUE.par_iter().flat_map_iter(|t| all_of(&a, t)).collect();
     out.extend(visual_studio(&a));
     out.extend(jetbrains(&a));
     choose(&a, &mut out, projects);
     absorb(&mut out, apps);
     out.extend(unrecognised(&a, &out, apps));
+    out
+}
+
+fn all_of(a: &Ask, t: &Tool) -> Vec<Item> {
+    let ones = match t.id.as_str() {
+        "python" => python(a),
+        "java" => java(a),
+        "node" => node(a),
+        "rust" => rust(a),
+        "dotnet" => dotnet(a),
+        "go" => go(a, t),
+        "uv" => uv(a, t),
+        "pipx" => pipx(a, t),
+        "conda" => conda(a, t),
+        "android" => android(a, t),
+        "ollama" => ollama(a, t),
+        _ => generic(a, t),
+    };
+    ones.into_iter().map(|o| to_item(a, t, o)).collect()
+}
+/// The installations of one tool, for checking a result.
+pub fn find_one(m: &Machine, t: &Tool) -> Vec<Item> {
+    let e = env::read(m, &[]);
+    let a = Ask { m, path: env::folders(m), env: e.variables.iter().map(|v| (v.name.clone(), v.value.clone())).collect() };
+    let mut out = all_of(&a, t);
+    choose(&a, &mut out, &[]);
     out
 }
 
@@ -527,9 +534,9 @@ fn node(a: &Ask) -> Vec<One> {
     let mut out: Vec<One> = vec![];
     for (d, by) in at {
         let exe = d.join("node.exe");
-        let real = fs::canonicalize(&d).map(|p| PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(d.clone());
+        let link = fs::symlink_metadata(&d).is_ok_and(|m| m.is_symlink());
         // Links made by a version manager for one terminal, or its “current” link.
-        if !exe.is_file() || (by.is_empty() && !same_path(&real, &d)) || d.to_string_lossy().contains("fnm_multishells") || out.iter().any(|o| same_path(&o.at, &d)) {
+        if !exe.is_file() || (by.is_empty() && link) || d.to_string_lossy().contains("fnm_multishells") || out.iter().any(|o| same_path(&o.at, &d)) {
             continue;
         }
         let in_name = [name(&d), d.parent().map(name).unwrap_or_default()].into_iter().map(|n| first_version(&n)).find(|v| v.contains('.')).unwrap_or_default();

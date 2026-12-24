@@ -1,13 +1,16 @@
 //! Moved, not deleted. Things wait here until their time is up and somebody confirms.
 
 use crate::db::{Db, sql};
-use crate::machine::Machine;
-use crate::{guard, win};
+use crate::machine::{Hive, Machine};
+use crate::{env, guard, win};
 use iterum_format::{Code, Error, Result, crypto, now};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use winreg::enums::{KEY_READ, KEY_WRITE};
+
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Held {
@@ -107,6 +110,14 @@ impl Quarantine<'_> {
         self.db.note("quarantine", &format!("moved {} here", p.display()), false);
         Ok(h)
     }
+    /// Takes a program off the list of things that start with Windows.
+    pub(crate) fn take_startup(&self, name: &str, run: &str) -> Result<()> {
+        let k = self.m.key_with(Hive::User, RUN, KEY_READ | KEY_WRITE)?;
+        let v: String = k.get_value(name)?;
+        self.record(&Held { id: crypto::hex(&crypto::random::<8>()), original: name.into(), stored: PathBuf::new(), kind: "startup".into(), size: 0, time: now(), reason: "left over after an uninstall".into(), run: Some(run.into()), extra: serde_json::json!({ "value": v }) })?;
+        k.delete_value(name)?;
+        Ok(())
+    }
     pub fn record(&self, h: &Held) -> Result<()> {
         sql(self.db.lock().execute(
             "insert into quarantine values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -114,7 +125,7 @@ impl Quarantine<'_> {
         ))?;
         Ok(())
     }
-    fn forget(&self, id: &str) -> Result<()> {
+    pub(crate) fn forget(&self, id: &str) -> Result<()> {
         sql(self.db.lock().execute("delete from quarantine where id = ?1", [id]))?;
         Ok(())
     }
@@ -142,6 +153,24 @@ impl Quarantine<'_> {
     /// Puts it back where it was. Never over something that is there now.
     pub fn put_back(&self, id: &str) -> Result<PathBuf> {
         let h = self.get(id)?;
+        match h.kind.as_str() {
+            "startup" => {
+                let k = self.m.key_with(Hive::User, RUN, KEY_READ | KEY_WRITE)?;
+                k.set_value(&*h.original.to_string_lossy(), &h.extra["value"].as_str().unwrap_or(""))?;
+                self.forget(id)?;
+                return Ok(h.original);
+            }
+            "path" => {
+                let (c, b): (env::Change, env::Before) = (serde_json::from_value(h.extra["change"].clone())?, serde_json::from_value(h.extra["before"].clone())?);
+                if c.needs_admin() {
+                    return Err(Error::new(Code::AdminRequired, "this PATH entry belongs to everybody on this PC"));
+                }
+                env::revert(self.m, &c, &b)?;
+                self.forget(id)?;
+                return Ok(h.original);
+            }
+            _ => {}
+        }
         if h.stored.exists() || !h.original.exists() {
             move_path(&h.stored, &h.original)?;
         }

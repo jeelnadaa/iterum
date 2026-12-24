@@ -1,0 +1,88 @@
+//! Everything that reaches out of Iterum during a restore goes through here: starting programs,
+//! and asking the elevated helper. Tests put a made-up PC in its place.
+
+use crate::admin::{Channel, Op, perform};
+use crate::machine::Machine;
+use crate::win::{self, Ran};
+use iterum_format::{Code, Error, Result};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+pub trait Hands: Send + Sync {
+    /// Runs a program as this user, without a window, and returns when it ends.
+    fn run(&self, exe: &str, args: &[String], dir: Option<&Path>, limit: Duration) -> Result<Ran>;
+    /// Runs an installer in view and waits for everything it starts. `enough` can end the wait once
+    /// the first process is gone, because some installers open their app at the end.
+    fn install(&self, exe: &Path, args: &[String], limit: Duration, enough: &dyn Fn() -> bool) -> Result<Ran>;
+    /// One typed operation that needs an administrator.
+    fn admin(&self, op: &Op) -> Result<Value>;
+    fn find(&self, program: &str) -> Option<PathBuf>;
+    /// This PC as it is now.
+    fn machine(&self) -> Machine;
+    /// Opens a page, folder or settings screen for the person.
+    fn open(&self, what: &str) -> Result<()>;
+    /// Names of running programs, in small letters.
+    fn running(&self) -> Vec<String> {
+        vec![]
+    }
+}
+
+pub fn text(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+/// The real PC.
+#[derive(Default)]
+pub struct Here {
+    helper: Mutex<Option<Channel>>,
+    /// Where the helper is. Without it, operations that need it say so.
+    pub helper_at: Option<PathBuf>,
+}
+impl Here {
+    pub fn new() -> Self {
+        let at = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("iterum-helper.exe"))).filter(|p| p.is_file());
+        Self { helper: Mutex::new(None), helper_at: at }
+    }
+    /// The helper ends with the work it was started for.
+    pub fn let_go(&self) {
+        *self.helper.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+impl Hands for Here {
+    fn run(&self, exe: &str, args: &[String], dir: Option<&Path>, limit: Duration) -> Result<Ran> {
+        win::run_plain(exe, args, dir, limit)
+    }
+    fn install(&self, exe: &Path, args: &[String], limit: Duration, enough: &dyn Fn() -> bool) -> Result<Ran> {
+        win::run_tree(exe, args, limit, enough)
+    }
+    fn admin(&self, op: &Op) -> Result<Value> {
+        let mut h = self.helper.lock().unwrap_or_else(|e| e.into_inner());
+        if h.is_none() {
+            // Already an administrator: nothing to ask Windows for.
+            if win::is_admin() && std::env::var_os("ITERUM_USE_HELPER").is_none() {
+                return perform(&Machine::here(), op);
+            }
+            let at = self.helper_at.as_ref().ok_or_else(|| Error::new(Code::AdminRequired, "Iterum’s helper for administrator work is missing. Install Iterum again"))?;
+            *h = Some(Channel::open(at)?);
+        }
+        let r = h.as_mut().expect("just opened").ask(op);
+        if r.as_ref().is_err_and(|e| e.message.starts_with("helper: ")) {
+            *h = None;
+        }
+        r
+    }
+    fn find(&self, program: &str) -> Option<PathBuf> {
+        win::find_program(program.as_ref())
+    }
+    fn machine(&self) -> Machine {
+        Machine::here()
+    }
+    fn open(&self, what: &str) -> Result<()> {
+        win::open(what)
+    }
+    fn running(&self) -> Vec<String> {
+        win::running()
+    }
+}

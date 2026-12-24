@@ -105,6 +105,10 @@ fn pnputil(args: &[&str]) -> Result<String> {
     if r.ok() { Ok(r.out) } else { Err(Error::new(Code::IncompatibleWindows, format!("Windows did not list its devices (code {})", r.code))) }
 }
 
+pub fn installed_drivers(_: &Machine) -> Result<Vec<Driver>> {
+    Ok(read_drivers(&pnputil(&["/enum-drivers", "/format", "xml"])?))
+}
+
 pub fn here(m: &Machine) -> Hardware {
     let mut h = Hardware { arch: m.arch.clone(), memory: m.memory, ..Default::default() };
     if let Some(k) = m.key(Hive::System, r"Control\SystemInformation") {
@@ -160,6 +164,12 @@ pub fn export(drivers: &[Driver], to: &Path) -> Vec<(String, Result<()>)> {
 pub fn check_name(n: &str) -> Result<()> {
     let ok = n.to_lowercase().strip_prefix("oem").and_then(|r| r.strip_suffix(".inf")).is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()));
     if ok { Ok(()) } else { Err(Error::new(Code::PolicyBlocked, "only added driver packages can be changed")) }
+}
+
+/// The name of a package's own file, as a backup remembers it.
+pub fn check_inf(n: &str) -> Result<()> {
+    let ok = n.to_lowercase().strip_suffix(".inf").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')) && !r.contains(".."));
+    if ok { Ok(()) } else { Err(Error::new(Code::PolicyBlocked, "that is not the name of a driver package")) }
 }
 
 /// Where the driver store keeps a package. Readable without administrator rights, unlike the export.

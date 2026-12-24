@@ -40,7 +40,7 @@ fn dir(w: &Writer, name: &str, nodes: Vec<Node>) -> Node {
 fn snap(r: &Arc<Repo>, w: &Writer, time: i64, nodes: Vec<Node>) -> Snapshot {
     let g = r.write_lock("test").unwrap();
     let tree = w.tree(&Tree { nodes }).unwrap();
-    let root = Root { location: "loc:docs".into(), name: "Documents".into(), original: "C:\\Docs".into(), known_folder: None, volume: Default::default(), tree, files: 0, bytes: 0 };
+    let root = Root { location: "loc:docs".into(), name: "Documents".into(), original: "C:\\Docs".into(), known_folder: None, volume: Default::default(), tree, single: false, files: 0, bytes: 0 };
     r.commit(&g, w, Snapshot { time, computer: "PC".into(), user: "sam".into(), made_with: "test".into(), roots: vec![root], ..Default::default() }).unwrap()
 }
 fn content(r: &Repo, s: &Snapshot, path: &str) -> Vec<u8> {

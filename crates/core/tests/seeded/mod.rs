@@ -1,6 +1,8 @@
 //! A made-up PC with something planted in every place that is easy to miss.
 #![allow(dead_code)]
 
+pub mod shop;
+
 use iterum_core::machine::Machine;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -43,6 +45,10 @@ impl Pc {
             pc.key(p);
         }
         pc
+    }
+    /// A PC another process already made.
+    pub fn again(m: Machine, root: &Path) -> Self {
+        Self { key: m.registry.clone().unwrap(), m, root: root.into() }
     }
     pub fn key(&self, p: &str) -> RegKey {
         RegKey::predef(HKEY_CURRENT_USER).create_subkey(format!(r"{}\{p}", self.key)).unwrap().0

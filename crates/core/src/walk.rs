@@ -139,7 +139,8 @@ impl Walk<'_> {
         let venv = names.iter().any(|n| n == "pyvenv.cfg");
         // Tools mark their caches with this file so that backups can leave them out.
         let env = !in_junk && (venv || names.iter().any(|n| n == "cachedir.tag"));
-        if env && venv {
+        // `.venv` counts as rebuildable before it is opened, but what is in it has to be known for that.
+        if venv && !in_library {
             self.found.environments.lock().unwrap().push(d.into());
         }
         let quiet = in_junk || in_library || env || (depth > 0 && is_library(d, &names));

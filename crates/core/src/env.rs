@@ -287,56 +287,64 @@ fn put(k: &RegKey, name: &str, value: &str, expands: bool) -> Result<()> {
     Ok(())
 }
 
-/// Makes one change and returns what is needed to take it back.
-pub fn apply(m: &Machine, c: &Change) -> Result<Before> {
+/// What a change would replace. It changes nothing, so it can be written down first.
+pub fn before(m: &Machine, c: &Change) -> Result<Before> {
     c.check()?;
-    let k = open(m, c.scope())?;
-    let all: Vec<Variable> = [raw(m, MACHINE), raw(m, USER)].concat();
-    let before = match c {
+    let (h, p) = place(c.scope());
+    let k = m.key(h, p);
+    let old = |n: &str| k.as_ref().and_then(|k| get(k, n));
+    Ok(match c {
         Change::Set { name, value, .. } => {
-            let old = get(&k, name);
-            let b = Before { existed: old.is_some(), same: old.as_ref().is_some_and(|o| o.0 == *value), value: old.as_ref().map(|o| o.0.clone()).unwrap_or_default(), expands: old.is_some_and(|o| o.1), index: 0 };
-            if !b.same {
-                put(&k, name, value, value.contains('%'))?;
-            }
-            b
+            let old = old(name);
+            Before { existed: old.is_some(), same: old.as_ref().is_some_and(|o| o.0 == *value), value: old.as_ref().map(|o| o.0.clone()).unwrap_or_default(), expands: old.is_some_and(|o| o.1), index: 0 }
         }
-        Change::Unset { name, .. } => match get(&k, name) {
-            Some((value, expands)) => {
-                k.delete_value(name)?;
-                Before { existed: true, value, expands, ..Default::default() }
-            }
+        Change::Unset { name, .. } => match old(name) {
+            Some((value, expands)) => Before { existed: true, value, expands, ..Default::default() },
             None => Before { same: true, ..Default::default() },
         },
         Change::AddPath { path, before, .. } => {
-            let (old, expands) = get(&k, PATH).unwrap_or((String::new(), true));
-            let mut v = split(&old);
-            if v.iter().any(|e| same_entry(m, &all, e, path)) {
-                Before { same: true, existed: true, ..Default::default() }
-            } else {
-                let at = before.as_ref().and_then(|b| v.iter().position(|e| same_entry(m, &all, e, b))).unwrap_or(v.len());
-                v.insert(at, path.clone());
-                put(&k, PATH, &join(&v), expands || path.contains('%'))?;
-                Before { expands, index: at, ..Default::default() }
-            }
+            let all: Vec<Variable> = [raw(m, MACHINE), raw(m, USER)].concat();
+            let (old, expands) = old(PATH).unwrap_or((String::new(), true));
+            let v = split(&old);
+            let same = v.iter().any(|e| same_entry(m, &all, e, path));
+            let index = before.as_ref().and_then(|b| v.iter().position(|e| same_entry(m, &all, e, b))).unwrap_or(v.len());
+            Before { same, existed: same, expands, index, ..Default::default() }
         }
         Change::RemovePath { path, .. } => {
-            let (old, expands) = get(&k, PATH).unwrap_or_default();
-            let mut v = split(&old);
-            match v.iter().position(|e| e.eq_ignore_ascii_case(path)) {
-                Some(index) => {
-                    v.remove(index);
-                    put(&k, PATH, &join(&v), expands)?;
-                    Before { existed: true, index, expands, ..Default::default() }
-                }
+            let (old, expands) = old(PATH).unwrap_or_default();
+            match split(&old).iter().position(|e| e.eq_ignore_ascii_case(path)) {
+                Some(index) => Before { existed: true, index, expands, ..Default::default() },
                 None => Before { same: true, ..Default::default() },
             }
         }
-    };
-    if !before.same && m.registry.is_none() {
+    })
+}
+
+/// Makes one change and returns what is needed to take it back.
+pub fn apply(m: &Machine, c: &Change) -> Result<Before> {
+    let b = before(m, c)?;
+    if b.same {
+        return Ok(b);
+    }
+    let k = open(m, c.scope())?;
+    match c {
+        Change::Set { name, value, .. } => put(&k, name, value, value.contains('%'))?,
+        Change::Unset { name, .. } => k.delete_value(name)?,
+        Change::AddPath { path, .. } => {
+            let mut v = split(&get(&k, PATH).unwrap_or_default().0);
+            v.insert(b.index.min(v.len()), path.clone());
+            put(&k, PATH, &join(&v), b.expands || path.contains('%'))?;
+        }
+        Change::RemovePath { .. } => {
+            let mut v = split(&get(&k, PATH).unwrap_or_default().0);
+            v.remove(b.index);
+            put(&k, PATH, &join(&v), b.expands)?;
+        }
+    }
+    if m.registry.is_none() {
         win::announce_environment();
     }
-    Ok(before)
+    Ok(b)
 }
 
 /// Takes one change back. A value that somebody changed since is left alone.
