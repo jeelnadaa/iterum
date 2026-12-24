@@ -628,7 +628,7 @@ pub fn fresh_environment() -> Vec<(OsString, OsString)> {
         let mut token = HANDLE::default();
         let _ = OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &mut token);
         let mut p = std::ptr::null_mut();
-        if CreateEnvironmentBlock(&mut p, Some(token), false).is_ok() {
+        if CreateEnvironmentBlock(&mut p, Some(token), false).is_ok() && !p.is_null() {
             let mut at = p as *const u16;
             while *at != 0 {
                 let n = (0..).take_while(|i| *at.add(*i) != 0).count();
