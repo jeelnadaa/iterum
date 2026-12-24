@@ -10,12 +10,15 @@ pub mod guard;
 pub mod hardware;
 pub mod machine;
 pub mod items;
+pub mod places;
 pub mod prefs;
 pub mod projects;
 pub mod quarantine;
 pub mod recipes;
 pub mod scan;
+pub mod storage;
 pub mod tools;
+pub mod vault;
 pub mod walk;
 pub mod win;
 
