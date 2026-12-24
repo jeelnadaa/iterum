@@ -239,6 +239,22 @@ export function Dialog({ open, close, title, children, wide, foot, stay }: { ope
   )
 }
 
+/** Where a tip goes: the first side with room where it covers nothing to press. “Tick the box first” must
+    not lie on that box. Without such a side it covers the least, and lets clicks through. */
+function spot(el: Element, w: number, h: number): [left: number, top: number, side: string, covers: number] {
+  const b = el.getBoundingClientRect(), within = (v: number, size: number, all: number) => Math.max(8, Math.min(all - size - 8, v))
+  const x = within(b.left + b.width / 2 - w / 2, w, innerWidth), y = within(b.top + b.height / 2 - h / 2, h, innerHeight)
+  const sides: [number, number, string][] = [[x, b.top - h - 9, 'up'], [x, b.bottom + 9, 'down'], [b.right + 9, y, 'right'], [b.left - w - 9, y, 'left']]
+  const fits = sides.filter(([l, t]) => l >= 6 && t >= 6 && l + w <= innerWidth - 6 && t + h <= innerHeight - 6)
+  const others = [...(el.closest('dialog') ?? document).querySelectorAll('button, a[href], input, select, textarea, summary, label')].filter((o) => o !== el && !o.contains(el) && !el.contains(o)).map((o) => o.getBoundingClientRect()).filter((r) => r.width > 0)
+  let best: [number, number, string, number] | undefined
+  for (const [l, t, side] of fits.length ? fits : sides.slice(0, 2)) {
+    const n = others.filter((r) => r.left < l + w && r.right > l && r.top < t + h && r.bottom > t).length
+    if (!best || n < best[3]) best = [l, t, side, n]
+  }
+  return best!
+}
+
 /** One tooltip for everything with data-tip. Safety tips (data-must) stay on when tips are off. */
 export function Tips({ on }: { on: boolean }) {
   const r = useRef<HTMLDivElement>(null)
@@ -265,10 +281,9 @@ export function Tips({ on }: { on: boolean }) {
         const until = performance.now() + 700
         const place = () => {
           if (at !== el || !tip.matches(':popover-open')) return
-          const b = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, above = b.top - h - 10 > 6
-          tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, b.left + b.width / 2 - w / 2)) + 'px'
-          tip.style.top = (above ? b.top - h - 9 : b.bottom + 9) + 'px'
-          tip.dataset.side = above ? 'up' : 'down'
+          const [left, top, side, covers] = spot(el, tip.offsetWidth, tip.offsetHeight)
+          tip.style.left = left + 'px'; tip.style.top = top + 'px'; tip.dataset.side = side
+          tip.style.pointerEvents = covers ? 'none' : ''
           if (performance.now() < until) requestAnimationFrame(place)
         }
         place()
