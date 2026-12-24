@@ -23,35 +23,44 @@ export function madeUp() {
 /** Windows ignores the variable for programs that run as administrator, as everything does on GitHub. There, check.yml sets the same as a policy. */
 export async function start(dir, pc, args = []) {
   const p = spawn(exe, args, { env: { ...process.env, ITERUM_MACHINE: join(dir, pc + '.json'), ITERUM_DATA: join(dir, pc + '-data'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=0` }, stdio: ['ignore', 'ignore', 'pipe'] })
-  let said = ''
-  p.stderr.on('data', (x) => (said += x))
-  const data = join(dir, pc + '-data'), where = join(data, 'window/EBWebView/DevToolsActivePort')
-  rmSync(where, { force: true })
-  let browser
-  for (let i = 0; !browser; i++) {
-    if (p.exitCode !== null || i > 120) { p.kill(); throw new Error(`Iterum did not open its window${existsSync(where) ? '' : ', or it can’t be reached'}. ${said}`) }
-    await sleep(500)
-    let port = 0
-    try { port = +readFileSync(where, 'utf8').split('\n')[0] } catch { continue }
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15000 }).catch(() => null)
-    if (browser && !browser.contexts()[0]?.pages()[0]) { await browser.close(); browser = null }
-  }
-  const page = browser.contexts()[0].pages()[0]
-  page.setDefaultTimeout(30000)
-  const app = new App(page, p, browser, pc)
-  // When something dies, say what. Everything after it fails for the same reason.
-  const tell = (what) => { if (!app.closing) console.log(`!! ${new Date().toISOString()} ${pc}: ${what}. ${said.slice(-2000)}`) }
-  p.on('exit', (code, signal) => tell(`Iterum ended with ${code ?? signal}`)); page.on('crash', () => tell('the page crashed')); page.on('close', () => tell('the page closed')); browser.on('disconnected', () => tell('the browser part is gone'))
-  await page.locator('h1').first().waitFor()
+  const app = new App(p, pc, join(dir, pc + '-data/window/EBWebView/DevToolsActivePort'))
+  p.stderr.on('data', (x) => (app.said += x))
+  p.on('exit', (code, signal) => app.tell(`Iterum ended with ${code ?? signal}`))
+  await app.connect()
   return app
 }
 
 class App {
   wrong = []
-  constructor(page, process, browser, name) {
-    Object.assign(this, { page, process, browser, name })
+  said = ''
+  constructor(process, name, port) { Object.assign(this, { process, name, port }); rmSync(port, { force: true }) }
+  /** When something dies, say what. Everything after it fails for the same reason. */
+  tell(what) { if (!this.closing) console.log(`!! ${new Date().toISOString()} ${this.name}: ${what}. ${this.said.slice(-2000)}`) }
+  /** Finds the window, also a second time when it had to be made anew. */
+  async connect() {
+    const p = this.process, where = this.port
+    let browser
+    for (let i = 0; !browser; i++) {
+      if (p.exitCode !== null || i > 120) { p.kill(); throw new Error(`Iterum did not open its window${existsSync(where) ? '' : ', or it can’t be reached'}. ${this.said}`) }
+      await sleep(500)
+      let port = 0
+      try { port = +readFileSync(where, 'utf8').split('\n')[0] } catch { continue }
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15000 }).catch(() => null)
+      if (browser && !browser.contexts()[0]?.pages()[0]) { await browser.close(); browser = null }
+    }
+    const page = browser.contexts()[0].pages()[0]
+    page.setDefaultTimeout(30000)
+    Object.assign(this, { page, browser })
+    page.on('crash', () => this.tell('the page crashed')); page.on('close', () => this.tell('the page closed')); browser.on('disconnected', () => this.tell('the browser part is gone'))
     page.on('pageerror', (e) => this.wrong.push(`${page.url()}: ${e.stack ?? e}`))
     page.on('console', (m) => { if (m.type() === 'error') this.wrong.push(`${page.url()}: ${m.text()}`) })
+    await page.locator('h1').first().waitFor()
+  }
+  /** Gives back what ends the browser part of this window, and of no other, as if it had crashed. */
+  breaker() {
+    const list = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `ConvertTo-Json @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${this.process.pid} and Name='msedgewebview2.exe'" | ForEach-Object ProcessId)`], { encoding: 'utf8' }))
+    if (!list.length) throw new Error('There is no browser part')
+    return () => { for (const id of list) process.kill(id) }
   }
   get dialog() { return this.page.locator('dialog[open]').last() }
   title() { return this.page.locator('main h1 .vh, .welcome h1 .vh').first().textContent() }

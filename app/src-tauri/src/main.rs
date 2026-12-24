@@ -2,6 +2,7 @@
 //! the tray when backups run by themselves. Everything that matters happens in `iterum-core`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod revive;
 mod session;
 mod shell;
 mod update;
@@ -28,6 +29,10 @@ pub struct App {
     waiting: Mutex<Vec<PathBuf>>,
     rescue: bool,
     quitting: AtomicBool,
+    /// The page is drawn, but the window stays in the tray.
+    quiet: AtomicBool,
+    /// The page is a new one, because the last one died.
+    redrawn: AtomicBool,
 }
 
 /// What it was started with.
@@ -105,11 +110,9 @@ fn main() {
                 }
             };
             let updates = update::Updates::new(&engine);
-            app.manage(App { engine: engine.clone(), updates, unsaved: AtomicBool::new(false), waiting: Mutex::new(start.add), rescue: start.rescue, quitting: AtomicBool::new(false) });
+            app.manage(App { engine: engine.clone(), updates, unsaved: AtomicBool::new(false), waiting: Mutex::new(start.add), rescue: start.rescue, quitting: AtomicBool::new(false), quiet: AtomicBool::new(start.hidden), redrawn: AtomicBool::new(false) });
             app.manage(guard);
-            // What the browser part keeps lies with everything else, so that two data folders never meet.
-            let window = &app.config().app.windows[0];
-            tauri::WebviewWindowBuilder::from_config(&h, window)?.data_directory(engine.data().join("window")).build()?;
+            revive::window(&h)?;
             shell::tray(&h);
             session::watch(engine.clone());
             let e = engine.clone();
@@ -154,7 +157,17 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![call, started, shown, quit, relaunch_admin, set_unsaved, set_private, set_explorer, set_background, bar_colour, update::update_state, update::update_check, update::update_install, update::update_skip, update::update_seen])
-        .run(context);
+        .build(context);
+    let r = r.map(|app| {
+        app.run(|app, e| {
+            // The window closes for a moment when it is made anew. Only `quit_now` and `relaunch_admin` end Iterum.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = e
+                && !app.state::<App>().quitting.load(Ordering::Relaxed)
+            {
+                api.prevent_exit();
+            }
+        })
+    });
     if let Err(e) = r {
         shell::message("Iterum can’t open its window", &format!("{e}\n\nIterum needs the WebView2 runtime from Microsoft. The offline installer brings it along."));
         std::process::exit(1);
@@ -214,6 +227,8 @@ struct Started {
     version: String,
     add: Vec<PathBuf>,
     rescue: bool,
+    /// The window broke and this is the next one.
+    redrawn: bool,
     admin: bool,
     /// The text size from Windows' settings, 100 to 225.
     text: u32,
@@ -228,6 +243,7 @@ fn started(app: State<App>, guard: State<update::Guard>) -> Started {
         version: env!("CARGO_PKG_VERSION").into(),
         add: std::mem::take(&mut *app.waiting.lock().unwrap()),
         rescue: app.rescue,
+        redrawn: app.redrawn.swap(false, Ordering::Relaxed),
         admin: iterum_core::win::is_admin(),
         text: shell::text_size(),
         explorer: shell::explorer_is_on(),
@@ -238,7 +254,7 @@ fn started(app: State<App>, guard: State<update::Guard>) -> Started {
 #[tauri::command]
 fn shown(app: AppHandle) {
     // Started with Windows, it stays in the tray until somebody asks for it.
-    if !std::env::args().any(|a| a == "--hidden") {
+    if !app.state::<App>().quiet.load(Ordering::Relaxed) {
         shell::show(&app);
     }
 }

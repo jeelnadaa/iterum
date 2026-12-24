@@ -245,6 +245,7 @@ export async function begin() {
   on('tauri://drag-enter', () => { document.documentElement.dataset.drag = 'on' })
   on('tauri://drag-leave', () => { document.documentElement.dataset.drag = '' })
   if (start.add.length) took(start.add)
+  if (start.redrawn) toast('The window broke and was opened again. Work went on, but text you were typing is gone.')
   for (const n of ['online', 'offline']) addEventListener(n, () => set({ offline: !navigator.onLine }))
 }
 const listeners = new Set<(v: any) => void>()

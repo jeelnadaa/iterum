@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { look, madeUp, pages, start } from './page.mjs'
 
@@ -261,4 +262,31 @@ for (const [name, w, h, set] of [
     for (const x of await look(old.page)) bad.push(`${p}: ${x}`)
   }
   assert.deepEqual(bad, []); quiet(old)
+})
+
+test('the window breaks, comes back, and the work under it goes on', async () => {
+  await old.ask('settings_change', { with: { look: { mode: 'minimal', theme: 'day', text: 100, calm: true } } })
+  const was = (await old.ask('job'))?.id, on = (await old.ask('places')).find((x) => x.newest).id, end = old.breaker()
+  await old.ask('backup', { place: on, check: 'new' }); end()
+  await old.connect()
+  await old.page.getByText('The window broke and was opened again.').first().waitFor(); await old.shot('redrawn')
+  assert.equal(old.process.exitCode, null, 'Iterum itself never stopped')
+  let j
+  for (let i = 0; i < 600 && !(j && j.id !== was && j.ended); i++) { j = await old.ask('job'); await new Promise((r) => setTimeout(r, 200)) }
+  assert.equal(j.state, 'done', JSON.stringify(j).slice(0, 600))
+
+  // Only the page dies, not the whole browser part.
+  const c = await old.page.context().newCDPSession(old.page); old.closing = true
+  void c.send('Page.crash').catch(() => {})
+  await new Promise((r) => setTimeout(r, 3000)); await old.browser.close().catch(() => {}); old.closing = false
+  await old.connect(); await old.page.getByText('The window broke and was opened again.').first().waitFor()
+})
+
+test('closing the window ends Iterum, and nothing of it stays behind', async () => {
+  // A test copy must never find the public version, or it would install that when it closes.
+  assert.equal((await old.page.evaluate(() => window.__TAURI_INTERNALS__.invoke('update_check', { fetch: false }))).state, 'none')
+  const p = old.process, gone = new Promise((r) => p.once('exit', r)); old.closing = true
+  // Without /F this is the same as the cross in the corner.
+  execFileSync('taskkill', ['/PID', String(p.pid)])
+  assert.equal(await Promise.race([gone, new Promise((r) => setTimeout(r, 20000, 'still there'))]), 0)
 })
