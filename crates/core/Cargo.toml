@@ -13,7 +13,7 @@ base64 = "0.22.1"
 blake3 = "1.8.9"
 csv = "1.4.0"
 futures-util = { version = "0.3.34", default-features = false }
-iterum-format = { version = "0.0.0", path = "../format" }
+iterum-format = { path = "../format" }
 junction = "2.1.0"
 memchr = "2.8.4"
 object_store = { version = "0.14.2", features = ["aws"] }

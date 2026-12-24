@@ -24,10 +24,11 @@ There has been no independent security review. Treat everything as experimental,
 | Vault: notes, keys, passwords, CSV import | Implemented | All notes live in the encrypted vault. There is no second place for ordinary ones, as the spec describes. |
 | Folder, drive and network places | Implemented | |
 | S3 places | **Verified** | Against a real S3 server, not against every provider. |
+| Places that only add and never delete | Implemented | For storage that keeps every version. Not tried with a provider that enforces it. |
 | Standalone recovery tool | Implemented | `iterum-recover.exe` lists, checks and copies out, and opens the vault. It needs nothing else. |
 | App window, Full and Minimal | Implemented | A test drives the real program: first run, backup, wipe check, vault, places, restore on a second PC and undo. It also checks every page for errors, contrast, names and overflow, by day and night, in five sizes. |
 | English only | In progress | Other languages are planned; the texts are not yet in separate files. |
-| Installer and automatic updates | In progress | The updater is written. The release workflow comes next. |
+| Installer and automatic updates | In progress | Both installers build and are signed. GitHub Actions tests every push and then releases by itself; the first run is under way. |
 
 ## Phase 2: Apps and developer tools
 
@@ -43,6 +44,7 @@ There has been no independent security review. Treat everything as experimental,
 | Retry, pause and continuing after a power cut | Implemented | |
 | Action Center | Implemented | |
 | Recipes, and an editor to write them | Implemented | |
+| Watch mode: finds where an unknown app keeps its settings | Implemented | |
 
 ## Phase 3: The whole PC
 

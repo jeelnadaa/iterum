@@ -10,6 +10,10 @@ Most tests run on a **made-up PC**: a temporary folder that plays `C:` and `D:`,
 | Online storage | A backup in a real S3 server and back. | see below |
 | Window | The real program, clicked and typed into, on two made-up PCs. Then every page in five sizes, by day and night. | see below |
 
+## Real Windows
+
+`crates/core/tests/windows.rs` installs and removes real apps, a driver, a Windows feature and a small Linux, through the real helper. `scripts/check-release.mjs` installs a release, updates it and removes it. Both change the PC, so they refuse to start unless `ITERUM_THROWAWAY_PC=yes` is set. GitHub runs them on machines that are deleted afterwards. **Don't run them on your own PC.**
+
 ## The window
 
 ```

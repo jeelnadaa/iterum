@@ -1,0 +1,112 @@
+name: Check
+# Every push is tested here. A release follows when all of it passes, see release.yml.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'design/reference/**']
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  windows:
+    name: Tests on made-up PCs
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build -w iterum
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Online storage, against a real S3 server
+        shell: pwsh
+        run: |
+          cargo install s3s-fs --version 0.17.0 --features binary --locked
+          $env:ITERUM_S3_SERVER = "$HOME\.cargo\bin\s3s-fs.exe"
+          cargo test -p iterum-core --locked --test s3 -- --ignored
+      - run: npm run tauri -w iterum -- build --debug --no-bundle
+      - run: cargo build -p iterum-core --example made_up --locked
+      - name: The window, clicked through
+        run: npm run test -w iterum
+        env: { ITERUM_SHOTS: '${{ runner.temp }}\shots' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: window, path: '${{ runner.temp }}\shots', if-no-files-found: ignore, retention-days: 7 }
+
+  real:
+    name: Tests on real Windows
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env: { ITERUM_THROWAWAY_PC: 'yes', ITERUM_USE_HELPER: '1' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: What this PC has
+        shell: pwsh
+        run: |
+          winget --version
+          wsl --set-default-version 1
+          wsl --status
+          $u = 'https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-minirootfs-3.23.0-x86_64.tar.gz'
+          Invoke-WebRequest $u -OutFile "$env:RUNNER_TEMP\linux.tar.gz"
+          $want = ((Invoke-WebRequest "$u.sha256").Content | ForEach-Object { if ($_ -is [byte[]]) { [Text.Encoding]::ASCII.GetString($_) } else { $_ } }).Split(' ')[0]
+          if ((Get-FileHash "$env:RUNNER_TEMP\linux.tar.gz").Hash -ne $want) { throw 'the Linux is not the published one' }
+          "ITERUM_LINUX_ROOT=$env:RUNNER_TEMP\linux.tar.gz" >> $env:GITHUB_ENV
+      - run: cargo build -p iterum-helper --locked
+      - run: cargo test -p iterum-core --locked --test windows -- --ignored --test-threads=1 --nocapture
+
+  linux:
+    name: The format and the recovery tool on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test -p iterum-format -p iterum-recover --locked
+
+  dependencies:
+    name: Known problems in dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
+      - run: npm audit --audit-level=moderate
+
+  code:
+    name: Code scanning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix: { language: [rust, javascript-typescript, actions] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with: { languages: '${{ matrix.language }}', build-mode: none }
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with: { category: '/language:${{ matrix.language }}' }
