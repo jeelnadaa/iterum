@@ -9,3 +9,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ctrlc = "3.5.2"
+iterum-core = { path = "../core" }
+rpassword = "7.4.0"
+serde_json = "1.0.157"
+
+[dev-dependencies]
+tempfile = "3.27.0"

@@ -163,7 +163,7 @@ mod tests {
     #[test]
     #[ignore = "needs the internet"]
     fn a_real_release_is_downloaded_and_checked() {
-        let h = crate::hands::Here::new();
+        let h = crate::hands::Here::new().unwrap();
         let r = Release { repo: "BurntSushi/ripgrep".into(), release: "15.1.0".into(), file: "ripgrep-15.1.0-x86_64-pc-windows-msvc.zip.sha256".into() };
         let a = r.find(&h).unwrap();
         let d = tempfile::tempdir().unwrap();

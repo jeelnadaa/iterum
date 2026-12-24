@@ -16,14 +16,15 @@ There has been no independent security review. Treat everything as experimental,
 | Feature | State | Notes |
 | --- | --- | --- |
 | Backup format: encryption, chunks, packs, archives | Implemented | Damage, wrong passphrases, power cuts and hostile paths are tested. |
-| Recovery key, and shares for trusted people | Implemented | |
+| Recovery key, and shares for trusted people | Implemented | One key opens the vault and every place made on this PC. |
+| Unlocking the vault with Windows Hello | Implemented | Nobody has tried it yet: it needs a finger, a face or a PIN. |
 | Backup of files, with open and cloud-only files reported | Implemented | Shadow copies need an administrator and are not tested on real Windows yet. |
 | File restore with conflicts, and exact undo | Implemented | Cut off at every step in tests, then continued. |
 | Quarantine | Implemented | |
 | Vault: notes, keys, passwords, CSV import | Implemented | |
 | Folder, drive and network places | Implemented | |
 | S3 places | **Verified** | Against a real S3 server, not against every provider. |
-| Standalone recovery tool | Planned | |
+| Standalone recovery tool | Implemented | `iterum-recover.exe` lists, checks and copies out, and opens the vault. It needs nothing else. |
 | App window | Planned | The design is approved; see [design/](design/DESIGN.md). |
 | Installer and automatic updates | Planned | |
 
@@ -58,8 +59,8 @@ There has been no independent security review. Treat everything as experimental,
 
 | Feature | State | Notes |
 | --- | --- | --- |
-| Schedules and backup warnings | In progress | The rules are written. |
-| Command line | Planned | |
+| Schedules and backup warnings | Implemented | They run while Iterum is open. |
+| Command line | Implemented | `iterum-cli.exe`. |
 | Compare backups, look inside, find a file | Implemented | |
 | Share my setup, templates | Implemented | |
 | Iterum's own settings in a backup | Implemented | |

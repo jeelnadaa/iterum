@@ -5,6 +5,7 @@ mod back;
 mod keep;
 mod pc;
 mod safe;
+pub use keep::date;
 
 use crate::backup::Control;
 use crate::db::{Db, sql};
@@ -103,6 +104,8 @@ pub struct Engine {
     /// Drives that report a problem, and when they were asked.
     sick: Mutex<(i64, Vec<String>)>,
     closing: AtomicBool,
+    /// Held while this Iterum uses the folder, so a second one can't work on the same records.
+    alone: Mutex<Option<std::fs::File>>,
     /// Weak on purpose in tests, where nothing is worth guarding.
     pub kdf: Mutex<Option<Kdf>>,
     /// The installer that works without the internet, for a Reset USB.
@@ -120,6 +123,7 @@ pub fn data_folder() -> PathBuf {
 impl Engine {
     pub fn open(data: &Path, hands: Arc<dyn Hands>, tell: Tell) -> Result<Arc<Self>> {
         std::fs::create_dir_all(data)?;
+        let alone = Self::only_one(&data.join("in-use"))?;
         let db = Db::open(&data.join("iterum.db"))?;
         let e = Self {
             vault: Service::new(data),
@@ -135,6 +139,7 @@ impl Engine {
             ready: Mutex::default(),
             sick: Mutex::default(),
             closing: AtomicBool::new(false),
+            alone: Mutex::new(Some(alone)),
             kdf: Mutex::default(),
             setup: Mutex::default(),
         };
@@ -145,6 +150,19 @@ impl Engine {
         e.end_cut_off()?;
         *e.seen.write().unwrap() = e.load_seen().map(Arc::new);
         Ok(Arc::new(e))
+    }
+    /// One that is just closing, for an update or to start again as administrator, gets a moment.
+    fn only_one(at: &Path) -> Result<std::fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let start = Instant::now();
+        loop {
+            match std::fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(at) {
+                Ok(f) => return Ok(f),
+                Err(e) if e.raw_os_error() == Some(32) && start.elapsed() < Duration::from_secs(8) => std::thread::sleep(Duration::from_millis(100)),
+                Err(e) if e.raw_os_error() == Some(32) => return Err(Error::new(Code::FileInUse, "Iterum is open already. Close it first")),
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
     pub fn db(&self) -> &Db {
         &self.db
@@ -298,6 +316,7 @@ impl Engine {
         while self.is_busy() && start.elapsed() < Duration::from_secs(20) {
             std::thread::sleep(Duration::from_millis(50));
         }
+        self.alone.lock().unwrap().take();
     }
 
     // ---- the list of runs ------------------------------------------------------------

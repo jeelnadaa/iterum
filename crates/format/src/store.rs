@@ -35,7 +35,12 @@ pub fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() < 200 && name.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.'))
 }
 
+#[cfg(not(windows))]
+fn uncached(p: &Path) -> std::io::Result<Vec<u8>> {
+    fs::read(p)
+}
 /// Reads around the memory cache, which needs blocks and buffers of whole sectors.
+#[cfg(windows)]
 fn uncached(p: &Path) -> std::io::Result<Vec<u8>> {
     use std::os::windows::fs::{FileExt, OpenOptionsExt};
     const SECTOR: usize = 4096;

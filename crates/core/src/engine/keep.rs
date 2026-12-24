@@ -79,7 +79,7 @@ struct Last {
     items: scan::Saved,
 }
 
-pub(super) fn date(t: i64) -> String {
+pub fn date(t: i64) -> String {
     let local = time::OffsetDateTime::from_unix_timestamp(t + win::ahead_of_utc()).unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
     format!("{} {} {}, {:02}:{:02}", local.day(), local.month(), local.year(), local.hour(), local.minute())
 }
@@ -376,7 +376,7 @@ impl Engine {
         let m = self.look_again();
         let at = self.wanted_at(a)?;
         let (exists, text) = match &at {
-            Where::Folder { path } => (Repo::exists(&LocalDir::new(path))?, path.display().to_string()),
+            Where::Folder { path } => (path.is_dir() && Repo::exists(&LocalDir::new(path))?, path.display().to_string()),
             Where::File { path } => {
                 Archive::open(path)?;
                 (true, path.display().to_string())

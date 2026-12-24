@@ -54,9 +54,11 @@ pub struct Here {
     pub instead: Option<Machine>,
 }
 impl Here {
-    pub fn new() -> Self {
+    /// This PC, or the made-up one that `ITERUM_MACHINE` describes.
+    pub fn new() -> Result<Self> {
         let at = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("iterum-helper.exe"))).filter(|p| p.is_file());
-        Self { helper: Mutex::new(None), helper_at: at, instead: None }
+        let instead = std::env::var_os("ITERUM_MACHINE").map(|_| Machine::from_env()).transpose()?;
+        Ok(Self { helper: Mutex::new(None), helper_at: at, instead })
     }
     fn is_real(&self) -> Result<()> {
         if self.instead.is_none() { Ok(()) } else { Err(Error::new(Code::PolicyBlocked, "this is a made-up PC, so nothing is started on the real one")) }
