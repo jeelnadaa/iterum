@@ -343,3 +343,34 @@ fn a_stopped_backup_leaves_nothing_half_done() {
     assert!(r.snapshots().unwrap().is_empty());
     assert!(r.write_lock("next").is_ok(), "the next run can start at once");
 }
+
+/// Windows' list of a folder keeps the old size and time of a file while a program holds it open, and
+/// also when it was changed through its second name. The backup must not believe that list.
+#[test]
+fn a_change_that_the_folder_list_does_not_show_is_still_saved() {
+    let d = tempfile::tempdir().unwrap();
+    let m = Machine::made_up(&d.path().join("pc"), "sam");
+    let docs = m.folder("documents").unwrap().to_path_buf();
+    fs::write(docs.join("mail.pst"), "first").unwrap();
+    fs::write(docs.join("twin.txt"), "first").unwrap();
+    fs::create_dir(d.path().join("elsewhere")).unwrap();
+    let second = d.path().join("elsewhere/twin.txt");
+    fs::hard_link(docs.join("twin.txt"), &second).unwrap();
+    let r = repo(&d.path().join("repo"));
+    save(&r, &m, &job(&docs, Exclude::default()));
+
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let mut mail = fs::OpenOptions::new().append(true).share_mode(7).open(docs.join("mail.pst")).unwrap();
+    std::io::Write::write_all(&mut mail, b" and a new message").unwrap();
+    fs::write(&second, "changed through the other name").unwrap();
+    let listed: Vec<u64> = fs::read_dir(&docs).unwrap().map(|e| e.unwrap().metadata().unwrap().len()).collect();
+    println!("the list says {listed:?}");
+
+    let (s, problems) = save(&r, &m, &job(&docs, Exclude::default()));
+    assert!(problems.is_empty(), "{problems:?}");
+    let t = target(&d.path().join("new"));
+    let to = d.path().join("new/D/back");
+    t.restore(&r, &s, &to, &Choices::default()).unwrap();
+    assert_eq!(fs::read_to_string(to.join("mail.pst")).unwrap(), "first and a new message");
+    assert_eq!(fs::read_to_string(to.join("twin.txt")).unwrap(), "changed through the other name");
+}

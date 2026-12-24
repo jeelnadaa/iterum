@@ -39,6 +39,9 @@ export async function start(dir, pc, args = []) {
   const page = browser.contexts()[0].pages()[0]
   page.setDefaultTimeout(30000)
   const app = new App(page, p, browser, pc)
+  // When something dies, say what. Everything after it fails for the same reason.
+  const tell = (what) => { if (!app.closing) console.log(`!! ${new Date().toISOString()} ${pc}: ${what}. ${said.slice(-2000)}`) }
+  p.on('exit', (code, signal) => tell(`Iterum ended with ${code ?? signal}`)); page.on('crash', () => tell('the page crashed')); page.on('close', () => tell('the page closed')); browser.on('disconnected', () => tell('the browser part is gone'))
   await page.locator('h1').first().waitFor()
   return app
 }
@@ -67,7 +70,7 @@ class App {
   async go(path, wait = 0) { await this.page.evaluate((h) => { location.hash = '#/' + h }, path); if (wait) await sleep(wait) }
   async shot(name) { if (shots) await this.page.screenshot({ path: join(shots, `${name}.png`), scale: 'css' }) }
   size(width, height) { return this.page.setViewportSize({ width, height }) }
-  async close() { await this.browser.close().catch(() => {}); this.process.kill(); await Promise.race([new Promise((r) => (this.process.exitCode !== null ? r() : this.process.once('exit', r))), sleep(5000)]) }
+  async close() { this.closing = true; await this.browser.close().catch(() => {}); this.process.kill(); await Promise.race([new Promise((r) => (this.process.exitCode !== null ? r() : this.process.once('exit', r))), sleep(5000)]) }
 }
 
 /** What can be wrong with any page, whatever is on it. */

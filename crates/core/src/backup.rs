@@ -254,7 +254,7 @@ impl Run<'_> {
                 let name = raw.to_string_lossy().into_owned();
                 let path = dir.join(&raw);
                 let below = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
-                let meta = match e.metadata() {
+                let meta = match win::true_metadata(&e) {
                     Ok(m) => m,
                     Err(e) => {
                         self.problem(root, &below, &e.into(), 0);

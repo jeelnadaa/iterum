@@ -95,6 +95,12 @@ pub fn facts(f: &std::fs::File) -> Result<FileFacts> {
     })
 }
 
+/// Size and times as they are now. What comes with a folder's list can be old: Windows updates it only
+/// when a file is closed, and never for changes made through another name of the same file.
+pub fn true_metadata(e: &std::fs::DirEntry) -> std::io::Result<std::fs::Metadata> {
+    std::fs::symlink_metadata(verbatim(&e.path())).or_else(|_| e.metadata())
+}
+
 /// Opens for reading while others may keep writing, and tells Windows it will be read in order.
 pub fn open_shared(p: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new().read(true).share_mode(7).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN.0).open(verbatim(p))

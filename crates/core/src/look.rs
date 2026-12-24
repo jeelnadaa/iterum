@@ -332,7 +332,7 @@ fn against(repo: &Repo, r: &Root, tree: &ChunkId, at: &Path, rel: &str, out: &mu
             }
             (Some(e), NodeKind::File) => {
                 use std::os::windows::fs::MetadataExt;
-                if let Ok(m) = e.metadata()
+                if let Ok(m) = win::true_metadata(e)
                     && (m.file_size() != n.size || m.last_write_time() / 20_000_000 != n.modified / 20_000_000)
                 {
                     out.add(d(&n.name, "changed", m.file_size() as i64 - n.size as i64));
