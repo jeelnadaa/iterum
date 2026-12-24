@@ -262,15 +262,15 @@ pub fn unseal(body: &[u8], key: &Key) -> Result<Contents> {
 }
 
 impl Vault {
-    pub fn create(path: &Path, password: &str, kdf: Kdf) -> Result<(Self, Opened, RecoveryKey)> {
+    pub fn create(path: &Path, password: &str, kdf: Kdf, rk: &RecoveryKey) -> Result<(Self, Opened)> {
         if path.exists() {
             return Err(Error::new(Code::PreexistingItem, "there is already a vault on this PC"));
         }
-        let (lock, key, rk) = Lock::create(password, kdf)?;
+        let (lock, key) = Lock::create_with(password, kdf, rk)?;
         let v = Self { path: path.into(), lock };
         let o = Opened { key, contents: Contents::default() };
         v.save(&o)?;
-        Ok((v, o, rk))
+        Ok((v, o))
     }
     /// Reads only the open part at the start. `None` when there is no vault yet.
     pub fn load(path: &Path) -> Result<Option<Self>> {
@@ -318,10 +318,9 @@ impl Vault {
         self.lock.set_passphrase(&o.key, new, kdf)?;
         self.save(o)
     }
-    pub fn replace_recovery(&mut self, o: &Opened) -> Result<RecoveryKey> {
-        let rk = self.lock.replace_recovery(&o.key);
-        self.save(o)?;
-        Ok(rk)
+    pub fn set_recovery(&mut self, o: &Opened, rk: &RecoveryKey) -> Result<()> {
+        self.lock.set_recovery(&o.key, rk);
+        self.save(o)
     }
 }
 impl Opened {

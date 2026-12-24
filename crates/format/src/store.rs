@@ -12,6 +12,10 @@ pub trait Storage: Send + Sync {
     fn put_new(&self, name: &str, data: &[u8]) -> Result<bool>;
     fn get(&self, name: &str) -> Result<Vec<u8>>;
     fn get_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>>;
+    /// From the drive itself, not from the copy Windows keeps in memory. For checks.
+    fn get_fresh(&self, name: &str) -> Result<Vec<u8>> {
+        self.get(name)
+    }
     /// Names and sizes of everything under a folder such as `packs/`.
     fn list(&self, prefix: &str) -> Result<Vec<(String, u64)>>;
     fn delete(&self, name: &str) -> Result<()>;
@@ -29,6 +33,26 @@ pub trait Storage: Send + Sync {
 /// Names are made by this crate, but a listing comes from outside.
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() < 200 && name.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.'))
+}
+
+/// Reads around the memory cache, which needs blocks and buffers of whole sectors.
+fn uncached(p: &Path) -> std::io::Result<Vec<u8>> {
+    use std::os::windows::fs::{FileExt, OpenOptionsExt};
+    const SECTOR: usize = 4096;
+    const BLOCK: usize = 4 << 20;
+    const NO_BUFFERING: u32 = 0x2000_0000;
+    let f = OpenOptions::new().read(true).custom_flags(NO_BUFFERING).open(p)?;
+    let mut raw = vec![0u8; BLOCK + SECTOR];
+    let skip = raw.as_ptr().align_offset(SECTOR);
+    let buf = &mut raw[skip..skip + BLOCK];
+    let mut out = Vec::with_capacity(f.metadata()?.len() as usize);
+    loop {
+        let n = f.seek_read(buf, out.len() as u64)?;
+        out.extend_from_slice(&buf[..n]);
+        if n < BLOCK {
+            return Ok(out);
+        }
+    }
 }
 
 /// A folder on a drive, a USB stick or a network share.
@@ -86,6 +110,10 @@ impl Storage for LocalDir {
     fn get(&self, name: &str) -> Result<Vec<u8>> {
         fs::read(self.path(name)?).map_err(|e| Error::from(e).at(name))
     }
+    fn get_fresh(&self, name: &str) -> Result<Vec<u8>> {
+        // Some drives and shares cannot do this. The ordinary way still proves that it opens.
+        uncached(&self.path(name)?).or_else(|_| self.get(name))
+    }
     fn get_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>> {
         let mut f = File::open(self.path(name)?).map_err(|e| Error::from(e).at(name))?;
         f.seek(SeekFrom::Start(offset))?;
@@ -140,6 +168,16 @@ pub fn read_only<T>() -> Result<T> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reading_around_the_cache_gives_the_same_bytes() {
+        let d = tempfile::tempdir().unwrap();
+        for n in [0, 1, 4095, 4096, 4097, (4 << 20) - 1, 4 << 20, (4 << 20) + 5, (9 << 20) + 4096] {
+            let b: Vec<u8> = (0..n).map(|i| (i % 251) as u8).collect();
+            let p = d.path().join("x");
+            fs::write(&p, &b).unwrap();
+            assert!(uncached(&p).unwrap() == b, "{n}");
+        }
+    }
     #[test]
     fn a_folder_keeps_objects_and_ignores_strangers() {
         let d = tempfile::tempdir().unwrap();

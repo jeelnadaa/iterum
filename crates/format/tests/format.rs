@@ -1,5 +1,5 @@
 use iterum_format::archive::{self, Archive};
-use iterum_format::crypto::Kdf;
+use iterum_format::crypto::{Kdf, Key};
 use iterum_format::keys::RecoveryKey;
 use iterum_format::repo::*;
 use iterum_format::store::{LocalDir, Storage};
@@ -361,7 +361,7 @@ fn copying_to_another_repository_seals_it_again() {
     let mut n = file(&w, "x", &data);
     n.streams.push(Stream { name: "Zone.Identifier".into(), size: 3, content: w.blob(b"web").unwrap().content });
     let s = snap(&a, &w, 1, vec![dir(&w, "d", vec![n])]);
-    a.copy_to(&b, &[s], "me", &|_| {}).unwrap();
+    a.copy_to(&b, &[s], "me", &|_| Ok(())).unwrap();
     let s = b.snapshots().unwrap().pop().unwrap();
     assert_eq!(content(&b, &s, "d/x"), data);
     assert!(check(&b, Depth::Full).is_good());
@@ -379,7 +379,8 @@ fn the_vault_keeps_odd_passwords_exactly() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("vault.bin");
     let odd = " , \"quote\" 'x' \\ \t 密码 🔑  ";
-    let (v, mut o, rk) = Vault::create(&p, "vault pass", fast()).unwrap();
+    let rk = RecoveryKey::random();
+    let (v, mut o) = Vault::create(&p, "vault pass", fast(), &rk).unwrap();
     let id = o.contents.save(login("Mail", odd));
     v.save(&o).unwrap();
     let v = Vault::load(&p).unwrap().unwrap();
@@ -391,7 +392,16 @@ fn the_vault_keeps_odd_passwords_exactly() {
         assert!(!raw.windows(w.len()).any(|x| x == w.as_bytes()), "{w} is readable");
     }
     assert!(!format!("{:?}", o.contents).contains("quote"), "nothing secret in a log");
-    assert!(Vault::create(&p, "x", fast()).is_err());
+    assert!(Vault::create(&p, "x", fast(), &rk).is_err());
+    // The same sheet of paper opens a new backup place too, and only the open vault gives it away.
+    let kept = rk.keep(o.key());
+    let same = RecoveryKey::kept(&kept, o.key()).unwrap();
+    assert_eq!(*same.text(), *rk.text());
+    assert!(RecoveryKey::kept(&kept, &Key::random()).is_err());
+    let d2 = tempfile::tempdir().unwrap();
+    let store = Arc::new(LocalDir::new(d2.path()));
+    drop(Repo::init_with(store.clone(), "p", fast(), &same).unwrap());
+    Repo::open_with_recovery(store, &rk).unwrap();
 }
 
 #[test]
@@ -469,7 +479,7 @@ proptest! {
         let d = tempfile::tempdir().unwrap();
         let good = V.get_or_init(|| {
             let p = d.path().join("v");
-            let (v, mut o, _) = Vault::create(&p, "p", fast()).unwrap();
+            let (v, mut o) = Vault::create(&p, "p", fast(), &RecoveryKey::random()).unwrap();
             o.contents.save(login("x", "y"));
             v.save(&o).unwrap();
             fs::read(&p).unwrap()

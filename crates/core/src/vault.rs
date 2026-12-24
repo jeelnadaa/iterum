@@ -119,15 +119,20 @@ impl Service {
     }
 
     pub fn create(&self, password: &str, kdf: Kdf) -> Result<RecoveryKey> {
+        let rk = RecoveryKey::random();
+        self.create_with(password, kdf, &rk)?;
+        Ok(rk)
+    }
+    pub fn create_with(&self, password: &str, kdf: Kdf, rk: &RecoveryKey) -> Result<()> {
         if self.exists() {
             return Err(Error::new(Code::PreexistingItem, "there is already a vault on this PC"));
         }
         if password.chars().count() < 8 {
             return Err(Error::new(Code::PolicyBlocked, "a vault password needs at least 8 characters"));
         }
-        let (vault, opened, rk) = Vault::create(&self.path, password, kdf)?;
+        let (vault, opened) = Vault::create(&self.path, password, kdf, rk)?;
         self.hold(vault, opened);
-        Ok(rk)
+        Ok(())
     }
     fn hold(&self, vault: Vault, opened: Opened) {
         *self.open.lock().unwrap() = Some(Open { vault, opened, used: Instant::now(), proven: Instant::now() });
@@ -175,9 +180,9 @@ impl Service {
         self.must_be_proven()?;
         self.with(|o| o.vault.set_password(&o.opened, new, kdf))
     }
-    pub fn replace_recovery(&self) -> Result<RecoveryKey> {
+    pub fn set_recovery(&self, rk: &RecoveryKey) -> Result<()> {
         self.must_be_proven()?;
-        self.with(|o| o.vault.replace_recovery(&o.opened))
+        self.with(|o| o.vault.set_recovery(&o.opened, rk))
     }
     pub fn check_recovery(&self, rk: &RecoveryKey) -> Result<()> {
         self.load()?.open_with_recovery(rk).map(|_| ())

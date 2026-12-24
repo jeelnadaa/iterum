@@ -36,6 +36,8 @@ pub trait Hands: Send + Sync {
     fn running(&self) -> Vec<String> {
         vec![]
     }
+    /// The work is over: a helper with administrator rights ends here.
+    fn let_go(&self) {}
 }
 
 pub fn text(a: &[&str]) -> Vec<String> {
@@ -48,25 +50,29 @@ pub struct Here {
     helper: Mutex<Option<Channel>>,
     /// Where the helper is. Without it, operations that need it say so.
     pub helper_at: Option<PathBuf>,
+    /// A made-up PC, for trying things out. Nothing on the real one is changed then.
+    pub instead: Option<Machine>,
 }
 impl Here {
     pub fn new() -> Self {
         let at = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("iterum-helper.exe"))).filter(|p| p.is_file());
-        Self { helper: Mutex::new(None), helper_at: at }
+        Self { helper: Mutex::new(None), helper_at: at, instead: None }
     }
-    /// The helper ends with the work it was started for.
-    pub fn let_go(&self) {
-        *self.helper.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    fn is_real(&self) -> Result<()> {
+        if self.instead.is_none() { Ok(()) } else { Err(Error::new(Code::PolicyBlocked, "this is a made-up PC, so nothing is started on the real one")) }
     }
 }
 impl Hands for Here {
     fn run(&self, exe: &str, args: &[String], dir: Option<&Path>, limit: Duration) -> Result<Ran> {
+        self.is_real()?;
         win::run_plain(exe, args, dir, limit)
     }
     fn install(&self, exe: &Path, args: &[String], limit: Duration, enough: &dyn Fn() -> bool) -> Result<Ran> {
+        self.is_real()?;
         win::run_tree(exe, args, limit, enough)
     }
     fn admin(&self, op: &Op) -> Result<Value> {
+        self.is_real()?;
         let mut h = self.helper.lock().unwrap_or_else(|e| e.into_inner());
         if h.is_none() {
             // Already an administrator: nothing to ask Windows for.
@@ -86,7 +92,10 @@ impl Hands for Here {
         win::find_program(program.as_ref())
     }
     fn machine(&self) -> Machine {
-        Machine::here()
+        self.instead.clone().unwrap_or_else(Machine::here)
+    }
+    fn let_go(&self) {
+        *self.helper.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     fn open(&self, what: &str) -> Result<()> {
         win::open(what)

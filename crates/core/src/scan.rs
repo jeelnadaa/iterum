@@ -107,7 +107,7 @@ pub fn run(m: &Machine, o: &Options, ctl: &Control, tell: &(dyn Fn(Tick) + Sync)
             .filter(|_| !ctl.is_stopped())
             .map(|d| {
                 let s = f.sum(d).unwrap_or_default();
-                projects::item(m, d, s.bytes - s.junk.min(s.bytes), s.files, s.newest)
+                projects::item(m, d, s.bytes - s.junk.min(s.bytes), s.files - s.junk_files.min(s.files), s.newest)
             })
             .collect()
     };
@@ -162,6 +162,12 @@ pub fn run(m: &Machine, o: &Options, ctl: &Control, tell: &(dyn Fn(Tick) + Sync)
     items.extend(folders(m, &f, &items));
     items.extend(junk(m, &f));
     let efs: Vec<_> = f.notable.lock().unwrap().iter().filter(|n| n.kind == "efs").cloned().collect();
+    let mut encrypted: BTreeMap<String, u64> = BTreeMap::new();
+    for n in &efs {
+        if let Some(d) = m.drive_of(&n.path) {
+            *encrypted.entry(d.volume.letter.clone()).or_default() += 1;
+        }
+    }
     if !efs.is_empty() {
         notes.push(Limit { code: Some(Code::DeviceEncrypted), text: format!("{} files are encrypted by Windows for this account only. A backup can read them now. After a reset, the files themselves can’t be opened without their key.", efs.len()) });
     }
@@ -180,7 +186,7 @@ pub fn run(m: &Machine, o: &Options, ctl: &Control, tell: &(dyn Fn(Tick) + Sync)
     if no_history {
         notes.push(Limit { code: Some(Code::NeverSeen), text: "Windows keeps no record of recent use here, so suggestions are less certain.".into() });
     }
-    Ok(Scan { time: now(), seconds: start.elapsed().as_secs_f64(), items, areas, volumes: m.volumes.iter().map(|v| v.volume.clone()).collect(), notes, no_history })
+    Ok(Scan { time: now(), seconds: start.elapsed().as_secs_f64(), items, areas, volumes: m.volumes.iter().map(|v| v.volume.clone()).collect(), notes, encrypted, no_history })
 }
 
 fn in_programs(m: &Machine, p: &Path) -> bool {
@@ -191,9 +197,14 @@ fn in_programs(m: &Machine, p: &Path) -> bool {
 fn finish(m: &Machine, o: &Options, f: &Found, items: &mut Vec<Item>) {
     use rayon::prelude::*;
     items.par_iter_mut().for_each(|i| {
-        for p in i.parts.iter_mut().filter(|p| p.bytes == 0) {
-            let s = if p.include.is_empty() { f.sum(&p.path).unwrap_or_else(|| extras::measure(&p.path)) } else { some(&p.path, &p.include, &p.exclude) };
+        // Caches and programs around the chosen files would make the backup look larger than it is.
+        let named = i.kind == Kind::Browser || i.adapter == "core.other-settings";
+        for p in i.parts.iter_mut().filter(|p| p.bytes == 0 || named || !p.include.is_empty()) {
+            let s = if p.include.is_empty() && !named { f.sum(&p.path).unwrap_or_else(|| extras::measure(&p.path)) } else { some(&p.path, &p.include, &p.exclude) };
             (p.bytes, p.files) = (s.bytes, s.files);
+        }
+        if named {
+            (i.bytes, i.files) = (i.parts.iter().map(|p| p.bytes).sum(), i.parts.iter().map(|p| p.files).sum());
         }
     });
     for i in items.iter_mut() {
@@ -262,16 +273,33 @@ fn folder_item(m: &Machine, at: &Path, name: &str, s: Sum) -> Item {
         location: at.into(),
         drive: m.drive_of(at).map(|d| d.volume.letter.clone()).unwrap_or_default(),
         bytes: s.bytes - s.junk.min(s.bytes),
-        files: s.files,
+        files: s.files - s.junk_files.min(s.files),
         last_used: (s.newest > 0).then_some(s.newest),
         group: Group::Only,
         selected: true,
         returns: Return::Auto,
         support: Support::Full,
         adapter: "core.folder".into(),
-        parts: vec![Part { role: "files".into(), location: loc, known: m.known_for(at).map(|(n, r)| (n.into(), r)), path: at.into(), bytes: s.bytes - s.junk.min(s.bytes), files: s.files, ..Default::default() }],
+        parts: vec![Part { role: "files".into(), location: loc, known: m.known_for(at).map(|(n, r)| (n.into(), r)), path: at.into(), bytes: s.bytes - s.junk.min(s.bytes), files: s.files - s.junk_files.min(s.files), ..Default::default() }],
         ..Default::default()
     }
+}
+/// Something the person pointed at. It is always taken along.
+pub fn by_hand(m: &Machine, at: &Path) -> Result<Item> {
+    let name = at.file_name().ok_or_else(|| iterum_format::Error::new(Code::PolicyBlocked, "choose a folder on the drive, not the whole drive"))?.to_string_lossy().into_owned();
+    if in_programs(m, at) && !at.starts_with(m.folder("program_data").unwrap_or(Path::new("\0"))) {
+        return Err(iterum_format::Error::new(Code::PolicyBlocked, "Windows and installed programs can’t be copied like files. Iterum installs them again instead"));
+    }
+    if !at.exists() {
+        return Err(iterum_format::Error::new(Code::NeverSeen, "that is no longer there"));
+    }
+    let mut i = folder_item(m, at, &name, extras::measure(at));
+    if at.is_file() {
+        i.kind = Kind::File;
+    }
+    i.why.push("You added it yourself.".into());
+    i.facts = json!({ "by_hand": true });
+    Ok(i)
 }
 /// The person's folders, then every folder that nothing else explains.
 fn folders(m: &Machine, f: &Found, items: &[Item]) -> Vec<Item> {
@@ -325,6 +353,7 @@ fn folders(m: &Machine, f: &Found, items: &[Item]) -> Vec<Item> {
                 s.files = s.files.saturating_sub(x.files);
                 s.bytes = s.bytes.saturating_sub(x.bytes);
                 s.junk = s.junk.saturating_sub(x.junk);
+                s.junk_files = s.junk_files.saturating_sub(x.junk_files);
                 s.media = s.media.saturating_sub(x.media);
                 s.papers = s.papers.saturating_sub(x.papers);
             }

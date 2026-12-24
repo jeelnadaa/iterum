@@ -21,6 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use winreg::RegKey;
 
 /// Plays WinGet, Python, rustup and VS Code on a made-up PC.
 pub struct Shop<'a> {
@@ -45,7 +46,8 @@ impl<'a> Shop<'a> {
         let after = |n: &str| a.iter().position(|x| x == n).map(|i| a[i + 1].clone());
         let id = after("--id").unwrap();
         let pc = self.pc;
-        let version = after("--version").unwrap_or("9.9.9".into());
+        // Without a version it is the newest one, which for Python is still of the same line.
+        let version = after("--version").unwrap_or_else(|| id.strip_prefix("Python.Python.").map_or("9.9.9".into(), |l| format!("{l}.99")));
         match a[0].as_str() {
             "install" => {
                 if let Some(n) = self.offline.lock().unwrap().get_mut(&id).filter(|n| **n > 0) {
@@ -140,7 +142,7 @@ impl Hands for Shop<'_> {
                 for p in a.iter().filter_map(|x| x.split_once("==")) {
                     put(site.join(format!("{}-{}.dist-info/REQUESTED", p.0, p.1)), "");
                 }
-                if a[2] == "uninstall" {
+                if a.get(2).is_some_and(|x| x == "uninstall") {
                     for e in fs::read_dir(site).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{}-", a.last().unwrap()))) {
                         fs::remove_dir_all(e.path()).unwrap();
                     }
@@ -304,4 +306,56 @@ pub fn diff(a: &BTreeMap<String, String>, b: &BTreeMap<String, String>) -> Vec<S
     let mut v: Vec<String> = a.iter().filter(|(k, x)| b.get(*k) != Some(x)).map(|(k, _)| format!("gone or changed: {k}")).collect();
     v.extend(b.keys().filter(|k| !a.contains_key(*k)).cloned());
     v
+}
+
+/// Turns a made-up PC into the disk of a Windows that does not run: real registry files, real
+/// folder names, and paths that start with `C:`.
+pub fn unplugged(s: &Setup) -> (Machine, PathBuf) {
+    let root = s.old.c();
+    let was = [(root.display().to_string(), "C:"), (s.old.d().display().to_string(), "D:")];
+    let config = root.join(r"Windows\System32\config");
+    fs::create_dir_all(&config).unwrap();
+    fn copy(from: &RegKey, to: &RegKey, was: &[(String, &str)]) {
+        for (n, mut v) in from.enum_values().flatten() {
+            if matches!(v.vtype, winreg::enums::RegType::REG_SZ | winreg::enums::RegType::REG_EXPAND_SZ) {
+                let mut t: String = from.get_value(&n).unwrap();
+                was.iter().for_each(|(a, b)| t = t.replace(a, b));
+                v.bytes = t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>().into();
+            }
+            to.set_raw_value(n, &v).unwrap();
+        }
+        for k in from.enum_keys().flatten() {
+            copy(&from.open_subkey(&k).unwrap(), &to.create_subkey(&k).unwrap().0, was);
+        }
+    }
+    let hive = |f: PathBuf| RegKey::load_app_key(f, true).unwrap();
+    let soft = hive(config.join("SOFTWARE"));
+    copy(&s.old.key("Software"), &soft, &was);
+    let v = soft.create_subkey(r"Microsoft\Windows NT\CurrentVersion").unwrap().0;
+    v.set_value("ProductName", &"Windows 10 Pro").unwrap();
+    v.set_value("CurrentBuildNumber", &"26100").unwrap();
+    v.create_subkey(r"ProfileList\S-1-5-21-1-2-3-1001").unwrap().0.set_value("ProfileImagePath", &format!(r"C:\Users\{}", s.old.m.user)).unwrap();
+    let sys = hive(config.join("SYSTEM"));
+    sys.create_subkey("Select").unwrap().0.set_value("Current", &2u32).unwrap();
+    copy(&s.old.key("System"), &sys.create_subkey("ControlSet002").unwrap().0, &was);
+    sys.create_subkey(r"ControlSet002\Control\ComputerName\ComputerName").unwrap().0.set_value("ComputerName", &"OLD-PC").unwrap();
+    let dev = sys.create_subkey("MountedDevices").unwrap().0;
+    let id = |n: u8| winreg::RegValue { bytes: vec![n; 24].into(), vtype: winreg::enums::RegType::REG_BINARY };
+    dev.set_raw_value(r"\DosDevices\C:", &id(1)).unwrap();
+    dev.set_raw_value(r"\DosDevices\D:", &id(2)).unwrap();
+    dev.set_raw_value(r"\DosDevices\F:", &id(9)).unwrap();
+    copy(&s.old.key("User"), &hive(s.old.home().join("NTUSER.DAT")), &was);
+    // The file with paths in it says `C:` too.
+    let f = s.old.m.roaming().join("Code/User/settings.json");
+    let mut t = read(f.clone());
+    was.iter().for_each(|(a, b)| t = t.replace(&a.replace('\\', "\\\\"), b));
+    fs::write(f, t).unwrap();
+
+    // The new PC sees the old disks as X: and Y:.
+    let mut here = s.new.m.clone();
+    for (l, p, n) in [("X", &root, 1), ("Y", &s.old.d(), 2)] {
+        here.volumes.push(iterum_core::machine::Drive { mount: p.clone(), volume: iterum_core::win::Volume { letter: format!("{l}:"), serial: format!("dddd000{n}"), kind: "fixed".into(), total: 1 << 40, model: "Old Disk".into(), ..Default::default() } });
+        s.new.key("MountedDevices").set_raw_value(format!(r"\DosDevices\{l}:"), &id(n)).unwrap();
+    }
+    (here, root)
 }

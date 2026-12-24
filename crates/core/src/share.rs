@@ -79,7 +79,7 @@ pub fn redact(m: &Machine, s: &str) -> String {
 }
 
 /// Is a repository open to everybody? Only a plain web address without a name in it can be.
-fn public_repository(u: &str) -> Option<String> {
+pub fn public_repository(u: &str) -> Option<String> {
     let u = crate::projects::clean_url(u);
     (u.starts_with("https://") && ["github.com/", "gitlab.com/", "codeberg.org/"].iter().any(|h| u[8..].starts_with(h))).then_some(u)
 }

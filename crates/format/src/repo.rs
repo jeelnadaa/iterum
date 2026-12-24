@@ -185,11 +185,15 @@ impl Repo {
     }
 
     pub fn init(store: Arc<dyn Storage>, passphrase: &str, kdf: Kdf) -> Result<(Self, RecoveryKey)> {
-        let (lock, key, rk) = Lock::create(passphrase, kdf)?;
+        let rk = RecoveryKey::random();
+        Ok((Self::init_with(store, passphrase, kdf, &rk)?, rk))
+    }
+    pub fn init_with(store: Arc<dyn Storage>, passphrase: &str, kdf: Kdf, rk: &RecoveryKey) -> Result<Self> {
+        let (lock, key) = Lock::create_with(passphrase, kdf, rk)?;
         if !store.put_new("config", &serde_json::to_vec_pretty(&lock)?)? {
             return Err(Error::new(Code::PreexistingItem, "there is already a backup in this place"));
         }
-        Ok((Self::with(store, lock, key, Index::default()), rk))
+        Ok(Self::with(store, lock, key, Index::default()))
     }
 
     pub fn read_lock(store: &dyn Storage) -> Result<Lock> {
@@ -248,11 +252,10 @@ impl Repo {
         l.set_passphrase(&self.key, new, kdf)?;
         self.save_lock(l)
     }
-    pub fn replace_recovery(&self) -> Result<RecoveryKey> {
+    pub fn set_recovery(&self, rk: &RecoveryKey) -> Result<()> {
         let mut l = self.lock.read().unwrap().clone();
-        let rk = l.replace_recovery(&self.key);
-        self.save_lock(l)?;
-        Ok(rk)
+        l.set_recovery(&self.key, rk);
+        self.save_lock(l)
     }
     fn save_lock(&self, l: Lock) -> Result<()> {
         self.store.put("config", &serde_json::to_vec_pretty(&l)?)?;
@@ -691,6 +694,21 @@ impl Repo {
     // ---- checking --------------------------------------------------------------------
 
     pub fn verify(&self, depth: Depth, stop: &AtomicBool, progress: &(dyn Fn(u64, u64) + Sync)) -> Result<Verdict> {
+        self.verify_some(stop, progress, &|i, _| match depth {
+            Depth::Quick => false,
+            Depth::Full => true,
+            Depth::Part { n, of } => i as u32 % of.max(1) == n % of.max(1),
+        })
+    }
+    /// The files that hold the data now.
+    pub fn packs(&self) -> HashSet<String> {
+        self.index.read().unwrap().packs.iter().map(|p| pack_name(&p.0)).collect()
+    }
+    /// Checks the structure and reads back just these files, such as the ones a backup just wrote.
+    pub fn verify_packs(&self, these: &HashSet<String>, stop: &AtomicBool, progress: &(dyn Fn(u64, u64) + Sync)) -> Result<Verdict> {
+        self.verify_some(stop, progress, &|_, name| these.contains(name))
+    }
+    fn verify_some(&self, stop: &AtomicBool, progress: &(dyn Fn(u64, u64) + Sync), which: &(dyn Fn(usize, &str) -> bool + Sync)) -> Result<Verdict> {
         let packs: Vec<_> = {
             let ix = self.index.read().unwrap();
             let mut by: Vec<_> = ix.packs.iter().map(|(id, size)| (*id, *size, vec![])).collect();
@@ -700,11 +718,8 @@ impl Repo {
             by
         };
         let there: HashMap<String, u64> = self.store.list("packs/")?.into_iter().collect();
-        let read = |i: usize| match depth {
-            Depth::Quick => false,
-            Depth::Full => true,
-            Depth::Part { n, of } => i as u32 % of.max(1) == n % of.max(1),
-        };
+        let chosen: Vec<bool> = packs.iter().enumerate().map(|(i, p)| which(i, &pack_name(&p.0))).collect();
+        let read = |i: usize| chosen[i];
         let total: u64 = packs.iter().enumerate().filter(|(i, _)| read(*i)).map(|(_, p)| p.1).sum();
         let done = AtomicU64::new(0);
         let bad: Vec<ChunkId> = packs
@@ -721,7 +736,7 @@ impl Repo {
                 if !read(i) {
                     return vec![];
                 }
-                let bad = match self.store.get(&pack_name(id)) {
+                let bad = match self.store.get_fresh(&pack_name(id)) {
                     Err(_) => all(),
                     Ok(data) => {
                         let head = crypto::check_header(&data, Kind::Pack, id).is_ok();
@@ -903,7 +918,7 @@ impl Repo {
     }
 
     /// Copies snapshots and just what they need into another repository, sealed for that one.
-    pub fn copy_to(&self, to: &Arc<Repo>, snaps: &[Snapshot], who: &str, progress: &dyn Fn(u64)) -> Result<()> {
+    pub fn copy_to(&self, to: &Arc<Repo>, snaps: &[Snapshot], who: &str, progress: &dyn Fn(u64) -> Result<()>) -> Result<()> {
         let g = to.write_lock(who)?;
         let w = Writer::new(to);
         for s in snaps {
@@ -918,7 +933,7 @@ impl Repo {
         }
         Ok(())
     }
-    fn copy_tree(&self, w: &Writer, t: &ChunkId, progress: &dyn Fn(u64)) -> Result<ChunkId> {
+    fn copy_tree(&self, w: &Writer, t: &ChunkId, progress: &dyn Fn(u64) -> Result<()>) -> Result<ChunkId> {
         let mut tree = self.tree(t)?;
         for n in &mut tree.nodes {
             n.content = self.copy_chunks(w, &n.content, progress)?;
@@ -931,10 +946,10 @@ impl Repo {
         }
         w.tree(&tree)
     }
-    fn copy_chunks(&self, w: &Writer, c: &[ChunkId], progress: &dyn Fn(u64)) -> Result<Vec<ChunkId>> {
+    fn copy_chunks(&self, w: &Writer, c: &[ChunkId], progress: &dyn Fn(u64) -> Result<()>) -> Result<Vec<ChunkId>> {
         c.iter().map(|c| {
             let data = self.chunk(c)?;
-            progress(data.len() as u64);
+            progress(data.len() as u64)?;
             w.chunk(&data)
         }).collect()
     }

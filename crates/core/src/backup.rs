@@ -465,7 +465,7 @@ pub fn wanted(patterns: &[String], rel: &str, is_dir: bool) -> bool {
     fn go(p: &[&str], r: &[&str], partial: bool) -> bool {
         match (p.first(), r.first()) {
             (None, None) => true,
-            (Some(&"**"), None) => true,
+            (Some(&"**"), None) => go(&p[1..], r, partial),
             (_, None) => partial, // a folder on the way to something wanted
             (Some(&"**"), Some(_)) => go(&p[1..], r, partial) || go(p, &r[1..], partial),
             (Some(a), Some(b)) => matches(a, b) && go(&p[1..], &r[1..], partial),
@@ -515,6 +515,9 @@ mod tests {
         assert!(wanted(&w, "settings.json", false) && wanted(&w, "snippets", true) && wanted(&w, "snippets/x/y.json", false));
         assert!(wanted(&w, "a", true) && wanted(&w, "a/b", true) && wanted(&w, "a/b/keys.txt", false));
         assert!(!wanted(&w, "a/b/other.txt", false) && !wanted(&w, "tokens.json", false) && !wanted(&w, "cache", true));
+        let w = p(&["**/Cache/**", "**/Cookies"]);
+        assert!(wanted(&w, "Cache/x", false) && wanted(&w, "a/b/Cache/c/d", false) && wanted(&w, "a/Cookies", false));
+        assert!(!wanted(&w, "config.ini", false) && !wanted(&w, "a/config.ini", false) && !wanted(&w, "a", false) && wanted(&w, "a", true));
     }
 
     #[test]

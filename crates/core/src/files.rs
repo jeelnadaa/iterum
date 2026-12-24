@@ -37,8 +37,20 @@ pub struct Choices {
     pub without: Vec<String>,
     /// Only this one file.
     pub only: Option<String>,
+    /// What this one file is called here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 impl Choices {
+    fn apply(&self, work: &mut Vec<Work>) {
+        work.retain(|w| !self.leaves_out(&w.rel));
+        if let (Some(n), [w]) = (&self.name, work.as_mut_slice())
+            && !w.node.is_dir()
+            && safe::check_name(n).is_ok()
+        {
+            w.target.set_file_name(n);
+        }
+    }
     pub fn leaves_out(&self, rel: &str) -> bool {
         self.only.as_ref().is_some_and(|o| o != rel) || self.without.iter().any(|w| rel == w || rel.strip_prefix(w.as_str()).is_some_and(|r| r.starts_with('/')))
     }
@@ -119,15 +131,16 @@ pub struct Restore<'a> {
 pub fn locate(repo: &Repo, root: &Root, path: &str, to: &Path, choices: &Choices) -> Result<(ChunkId, PathBuf, Choices)> {
     let gone = || Error::new(Code::NeverSeen, format!("“{path}” is not in this backup"));
     let up = || to.parent().map(Into::into).ok_or_else(|| Error::new(Code::DestinationAmbiguous, "a file needs a folder to go to"));
+    let name = || to.file_name().map(|n| n.to_string_lossy().into_owned());
     if path.is_empty() {
-        return Ok((root.tree, if root.single { up()? } else { to.into() }, choices.clone()));
+        return Ok(if root.single { (root.tree, up()?, Choices { name: name(), ..choices.clone() }) } else { (root.tree, to.into(), choices.clone()) });
     }
     let n = repo.find(&root.tree, path)?.ok_or_else(gone)?;
     if let Some(t) = n.tree {
         return Ok((t, to.into(), choices.clone()));
     }
     let t = repo.find(&root.tree, path.rsplit_once('/').map_or("", |x| x.0))?.and_then(|n| n.tree).ok_or_else(gone)?;
-    Ok((t, up()?, Choices { only: Some(n.name), ..choices.clone() }))
+    Ok((t, up()?, Choices { only: Some(n.name), name: name(), ..choices.clone() }))
 }
 
 fn target_name(n: &Node) -> (OsString, bool) {
@@ -197,7 +210,7 @@ fn is_same(p: &Path, meta: &fs::Metadata, n: &Node) -> bool {
 pub fn preview(repo: &Repo, tree: &ChunkId, dest: &Path, choices: &Choices) -> Result<Preview> {
     let (mut p, mut work) = (Preview::default(), vec![]);
     lay_out(repo, tree, dest, &mut p.renamed, &mut work)?;
-    work.retain(|w| !choices.leaves_out(&w.rel));
+    choices.apply(&mut work);
     enum Is {
         New(u64),
         Same,
@@ -279,7 +292,7 @@ impl Restore<'_> {
         let _awake = win::Awake::new();
         let (mut renamed, mut work) = (vec![], vec![]);
         lay_out(self.repo, tree, dest, &mut renamed, &mut work)?;
-        work.retain(|w| !choices.leaves_out(&w.rel));
+        choices.apply(&mut work);
         let mut before: HashMap<String, Row> = self.rows()?.into_iter().map(|r| (r.target.to_string_lossy().to_lowercase(), r)).collect();
         let mut seq = before.values().map(|r| r.seq).max().unwrap_or(0);
         let mut out = Outcome { differences: renamed.iter().map(|(a, b)| format!("{a} is now called {b}, because Windows does not allow the old name")).collect(), ..Default::default() };

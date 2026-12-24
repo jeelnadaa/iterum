@@ -21,6 +21,7 @@ pub struct Sum {
     pub closed: u64,
     /// Part of `bytes` that tools can make again.
     pub junk: u64,
+    pub junk_files: u64,
     /// Files that people make: photos, video and music, then documents.
     pub media: u64,
     pub papers: u64,
@@ -34,6 +35,7 @@ impl std::ops::AddAssign for Sum {
         self.cloud_bytes += o.cloud_bytes;
         self.closed += o.closed;
         self.junk += o.junk;
+        self.junk_files += o.junk_files;
         self.media += o.media;
         self.papers += o.papers;
     }
@@ -164,7 +166,7 @@ impl Walk<'_> {
                 let junk = !in_junk && !env && rebuildable(&l, &names);
                 let mut s = self.folder(&p, depth + 1, in_project || project, in_junk || junk || env, quiet)?;
                 if junk {
-                    s.junk = s.bytes;
+                    (s.junk, s.junk_files) = (s.bytes, s.files);
                     self.found.junk.lock().unwrap().push((p, s.bytes));
                 }
                 Ok(s)
@@ -174,7 +176,7 @@ impl Walk<'_> {
             sum += s?;
         }
         if env {
-            sum.junk = sum.bytes;
+            (sum.junk, sum.junk_files) = (sum.bytes, sum.files);
         }
         if depth <= DEPTH || project || env {
             self.found.sums.lock().unwrap().insert(key(d), sum);

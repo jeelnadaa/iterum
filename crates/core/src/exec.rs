@@ -886,6 +886,9 @@ impl Runner<'_> {
     fn packages(&self, run: &str, r: &mut Row, i: &Item, tool: &str, list: &[Pack]) -> Result<End> {
         let m = self.hands.machine();
         let exe = if tool.starts_with("core.") { PathBuf::new() } else { install::present(&m, self.hands, i, i.policy).map(|p| p.exe).unwrap_or_default() };
+        if !tool.starts_with("core.") && exe.as_os_str().is_empty() {
+            return Err(Error::new(Code::DependencyFailed, format!("{} is not on this PC, so nothing can be added to it", i.name)));
+        }
         let have = self.have(&m, i, tool);
         let missing: Vec<Pack> = list.iter().filter(|p| !have.iter().any(|h| packages::same(tool, h, p) && (p.version.is_empty() || h.version == p.version))).cloned().collect();
         // Only what was not here before in any version is ours to remove again.

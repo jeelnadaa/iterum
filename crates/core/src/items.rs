@@ -167,6 +167,8 @@ pub struct Scan {
     pub volumes: Vec<Volume>,
     /// Things worth saying before anything is saved.
     pub notes: Vec<Limit>,
+    /// Drive → files that only this Windows account can open.
+    pub encrypted: std::collections::BTreeMap<String, u64>,
     /// Recent-use history was missing, so suggestions are less certain.
     pub no_history: bool,
 }

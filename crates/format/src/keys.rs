@@ -30,14 +30,21 @@ pub struct Wrapped(#[serde(with = "b64")] pub Vec<u8>);
 enum By {
     Passphrase = 1,
     Recovery = 2,
+    Kept = 3,
 }
 
 impl Lock {
     pub fn create(passphrase: &str, kdf: Kdf) -> Result<(Self, Key, RecoveryKey)> {
-        let (id, key, rk) = (random(), Key::random(), RecoveryKey::random());
+        let rk = RecoveryKey::random();
+        let (lock, key) = Self::create_with(passphrase, kdf, &rk)?;
+        Ok((lock, key, rk))
+    }
+    /// With a recovery key the person already has, so one sheet of paper opens everything.
+    pub fn create_with(passphrase: &str, kdf: Kdf, rk: &RecoveryKey) -> Result<(Self, Key)> {
+        let (id, key) = (random(), Key::random());
         let by_passphrase = wrap(&kdf.key(passphrase)?, By::Passphrase, &id, &key);
         let by_recovery_key = Some(Wrapped(wrap(&rk.key(), By::Recovery, &id, &key)));
-        Ok((Self { format: VERSION, id, kdf, by_passphrase, by_recovery_key }, key, rk))
+        Ok((Self { format: VERSION, id, kdf, by_passphrase, by_recovery_key }, key))
     }
 
     pub fn open(&self, passphrase: &str) -> Result<Key> {
@@ -59,10 +66,8 @@ impl Lock {
     }
 
     /// Old copies of the backup can still be opened with the old recovery key.
-    pub fn replace_recovery(&mut self, key: &Key) -> RecoveryKey {
-        let rk = RecoveryKey::random();
+    pub fn set_recovery(&mut self, key: &Key, rk: &RecoveryKey) {
         self.by_recovery_key = Some(Wrapped(wrap(&rk.key(), By::Recovery, &self.id, key)));
-        rk
     }
 }
 
@@ -74,6 +79,14 @@ fn wrap(kek: &Key, by: By, id: &[u8; 32], key: &Key) -> Vec<u8> {
     let mut out = salt.to_vec();
     out.extend(object_key(kek, Kind::WrappedKey, &salt).seal(0, &aad, key.expose()));
     out
+}
+
+/// Seals one key with another, for keys that stay on this PC.
+pub fn keep(with: &Key, k: &Key) -> Vec<u8> {
+    wrap(with, By::Kept, &[0; 32], k)
+}
+pub fn kept(with: &Key, data: &[u8]) -> Result<Key> {
+    unwrap(with, By::Kept, &[0; 32], data)
 }
 
 fn unwrap(kek: &Key, by: By, id: &[u8; 32], data: &[u8]) -> Result<Key> {
@@ -117,6 +130,14 @@ impl Drop for RecoveryKey {
 impl RecoveryKey {
     pub fn random() -> Self {
         Self(random())
+    }
+    /// Sealed with a vault's key, so new backup places can get the same recovery key.
+    /// Whoever reads it back has already opened that vault.
+    pub fn keep(&self, vault: &Key) -> Vec<u8> {
+        keep(&vault.derive("pcbk 1 kept recovery key", &[]), &Key(self.0))
+    }
+    pub fn kept(data: &[u8], vault: &Key) -> Result<Self> {
+        Ok(Self(*kept(&vault.derive("pcbk 1 kept recovery key", &[]), data)?.expose()))
     }
     pub(crate) fn from_bytes(b: [u8; 32]) -> Self {
         Self(b)
@@ -172,7 +193,8 @@ mod tests {
         assert!(l.open("old").is_err());
         assert_eq!(l.open("new").unwrap().expose(), k.expose());
         assert!(l.open_with_recovery(&rk).is_ok());
-        let fresh = l.replace_recovery(&k);
+        let fresh = RecoveryKey::random();
+        l.set_recovery(&k, &fresh);
         assert!(l.open_with_recovery(&rk).is_err());
         assert!(l.open_with_recovery(&fresh).is_ok());
     }
