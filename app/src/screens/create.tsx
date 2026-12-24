@@ -232,7 +232,7 @@ function Done({ job }: { job: Job }) {
       {r.waiting.length > 0 && <Status k="wait">{list(r.waiting)} {r.waiting.length === 1 ? 'is' : 'are'} only online and not saved.</Status>}
       {r.notes.map((x: string) => <Status k="warn" key={x}>{x}</Status>)}
       {r.problem_count > 0 && <section><p className="group">{many(r.problem_count, 'file')} could not be read</p><div className="rows">{r.problems.slice(0, 50).map((x: any) => <RowOf key={x.location + x.path} icon="file" title={base(x.path) || x.location} sub={<><code>{x.path}</code> {x.message}</>} end={<code>{x.code}</code>} />)}{r.problem_count > 50 && <p className="more note">and {num(r.problem_count - 50)} more</p>}</div></section>}
-      {rows.length > 0 && <section><p className="group">What was not saved <small>and what to do about it</small></p><div className="rows">{rows.slice(0, 80).map((x) => <div className="row" key={x.id}><Status k={x.state === 'cannot_be_saved' ? 'bad' : 'warn'}><span className="vh">{words[x.state]}</span></Status><span><b>{x.name}</b><small>{x.reason}</small></span><small>{words[x.state]}</small></div>)}</div></section>}
+      {rows.length > 0 && <section><p className="group">What was not saved <small>and what to do about it</small></p><div className="rows">{rows.slice(0, 80).map((x) => <div className="row" key={x.id}><Status k={x.state === 'cannot_be_saved' ? 'bad' : 'warn'}>{null}</Status><span><b>{x.name}</b><small>{x.reason}</small></span><small>{words[x.state]}</small></div>)}</div></section>}
     </Page>
   )
 }

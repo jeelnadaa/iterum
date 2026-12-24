@@ -28,7 +28,8 @@ There has been no independent security review. Treat everything as experimental,
 | Standalone recovery tool | Implemented | `iterum-recover.exe` lists, checks and copies out, and opens the vault. It needs nothing else. |
 | App window, Full and Minimal | Implemented | A test drives the real program: first run, backup, wipe check, vault, places, restore on a second PC and undo. It also checks every page for errors, contrast, names and overflow, by day and night, in five sizes. |
 | English only | In progress | Other languages are planned; the texts are not yet in separate files. |
-| Installer and automatic updates | In progress | Both installers build and are signed. GitHub Actions tests every push and then releases by itself; the first run is under way. |
+| Installers and releases | **Verified** | GitHub installs, clicks through and removes both installers on a clean Windows before it publishes them. |
+| Automatic updates | Implemented | From 0.1.1 on, each release is only published after the one before it has updated itself to it on a clean Windows. |
 
 ## Phase 2: Apps and developer tools
 

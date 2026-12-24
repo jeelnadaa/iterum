@@ -39,6 +39,18 @@ jobs:
           cargo install s3s-fs --version 0.17.0 --features binary --locked
           $env:ITERUM_S3_SERVER = "$HOME\.cargo\bin\s3s-fs.exe"
           cargo test -p iterum-core --locked --test s3 -- --ignored
+
+  window:
+    name: The window
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: npm ci
       - run: npm run tauri -w iterum -- build --debug --no-bundle
       - run: cargo build -p iterum-core --example made_up --locked
       - name: Let the test see into the window

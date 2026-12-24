@@ -2,11 +2,19 @@
 
 A Windows app that backs up your PC, helps you through a reset, and puts everything back.
 
-**There is nothing to download yet.** The app runs from source; an installer is next. It is experimental, and nobody independent has reviewed its security. [PROGRESS.md](PROGRESS.md) says what works and how well each part has been tested.
+**[Download the newest version](https://github.com/jeelnadaa/iterum/releases/latest)** for Windows 11. Take `Iterum-setup.exe`. It keeps itself up to date.
+
+Iterum is experimental, and nobody independent has reviewed its security. Keep a second copy of anything that matters. [PROGRESS.md](PROGRESS.md) says what works and how well each part has been tested.
+
+Windows may warn about an unknown publisher, because the installer has no paid certificate. Every release lists its SHA-256 hashes, and `gh attestation verify Iterum-setup.exe --repo jeelnadaa/iterum` checks that a file was built here.
 
 - [SPEC.md](SPEC.md): what Iterum does and how.
 - [app/](app): the window.
 - [crates/](crates): the engine, the command line, the elevated helper and the recovery tool, in Rust.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the parts fit together, and why.
+- [docs/FORMAT.md](docs/FORMAT.md): the backup format, byte by byte.
+- [docs/RECIPES.md](docs/RECIPES.md): teaching Iterum a new app.
+- [docs/SECURITY.md](docs/SECURITY.md): what it protects against, and what it can't.
 - [docs/TESTING.md](docs/TESTING.md): how it is tested.
 - [design/](design/DESIGN.md): the design, running in a browser with made-up data. It backs up nothing.
 
@@ -38,3 +46,7 @@ cargo test --workspace
 ```
 
 They work in temporary folders and below a test key in the registry. They install nothing.
+
+## Releases
+
+Every push to `main` is tested on GitHub, also with real installs on a Windows that is deleted afterwards. When everything passes, GitHub counts the version up, builds and signs the installers, tries them on a clean Windows and publishes them. `[minor]` or `[major]` in a commit message counts up more than the last number. Pushes that only change documents release nothing.
