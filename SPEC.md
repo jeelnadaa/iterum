@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | Product | Iterum: Windows environment backup and reconstruction |
-| Version | 2.6 |
+| Version | 2.7 |
 | Date | 2026-12-24 |
-| Status | Draft for review. No implementation has started. |
+| Status | Being built. [PROGRESS.md](PROGRESS.md) says what exists and how well it was tested |
 | Project type | Free, public showcase project. Nothing is sold and there is no commercial launch |
 | Backup file extension | `.iterum` (replaces the earlier `.envault`) |
 
@@ -1817,8 +1817,8 @@ The screen also shows the current version, when it last checked, the release not
 
 **Publishing a release**
 
-- Pushing a version tag starts a GitHub Actions workflow that builds the installers, signs them, creates `latest.json`, and publishes hashes and build provenance.
-- A release stays a **draft** until the release gates in [23.3](#233-release-gates) pass, so it cannot reach users early.
+- Every push to `main` is tested. When all tests pass, a second GitHub Actions workflow counts the version up from the newest release, builds the installers, signs them, creates `latest.json`, and publishes hashes and build provenance. `[minor]` or `[major]` in a commit message counts up more than the last number. Pushes that change only documents make no release.
+- Nothing is published before the new installer was installed, clicked through, updated from the previous version and removed on a clean Windows. It is then uploaded as a **draft**, compared with what was built, and only then made public. The release gates in [23.3](#233-release-gates) apply to version 1.0.
 - The signing key is kept as an encrypted secret with an offline copy. **If it is lost, installed copies cannot be updated** and users would have to install again by hand. If it may have leaked, releases stop until a planned key change is published.
 
 ---

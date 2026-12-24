@@ -64,8 +64,8 @@ jobs:
           wsl --set-default-version 1
           wsl --status
           $u = 'https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-minirootfs-3.23.0-x86_64.tar.gz'
-          Invoke-WebRequest $u -OutFile "$env:RUNNER_TEMP\linux.tar.gz"
-          $want = ((Invoke-WebRequest "$u.sha256").Content | ForEach-Object { if ($_ -is [byte[]]) { [Text.Encoding]::ASCII.GetString($_) } else { $_ } }).Split(' ')[0]
+          curl.exe -fsSL $u -o "$env:RUNNER_TEMP\linux.tar.gz"
+          $want = (curl.exe -fsSL "$u.sha256").Split(' ')[0]
           if ((Get-FileHash "$env:RUNNER_TEMP\linux.tar.gz").Hash -ne $want) { throw 'the Linux is not the published one' }
           "ITERUM_LINUX_ROOT=$env:RUNNER_TEMP\linux.tar.gz" >> $env:GITHUB_ENV
       - run: cargo build -p iterum-helper --locked

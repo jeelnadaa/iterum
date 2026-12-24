@@ -1,0 +1,37 @@
+# Security
+
+**Nobody independent has reviewed Iterum.** This page is the project's own review. If you find a problem, open an issue that says only that there is one, without details, and you will get a private way to send them.
+
+## What it protects against
+
+| Threat | What stands against it | Where |
+| --- | --- | --- |
+| A stolen backup | AES-256-GCM, encrypted names, Argon2id for the passphrase | [FORMAT.md](FORMAT.md) |
+| A changed or hostile backup | Every record is authenticated. Sizes, names, paths and links are checked before anything is written. | `crates/format`, `guard.rs` |
+| Backups that disappear | Iterum remembers which ones it saw and says when some are gone. | `keep.rs` |
+| Ransomware | Older backups stay, trash waits seven days, a place can be set to only add, and Iterum warns when most files change at once. | `storage.rs`, `watch.rs` |
+| A changed installer | Hashes and signatures are checked, again after copying it to a folder only administrators can change. | `install.rs`, `admin.rs` |
+| Another program using the helper | It answers only `iterum.exe` and `iterum-cli.exe` in its own protected folder, takes a short list of operations, and checks every value again. | `admin.rs` |
+| Secrets that leak | No passwords in logs or reports, private folders for temporary files, clean-up after a crash, and the clipboard is emptied. | `passwords.rs`, `vault.rs` |
+| A changed update | It must carry the project's signature for exactly its version number. Older versions are not offered. | `update.rs` |
+| Someone at your unlocked PC | The vault has its own lock, and closes when Windows locks or sleeps. | `vault.rs` |
+
+## What it can't protect against
+
+- **Malware that already runs as you** can read what you can read, also in the open vault.
+- **A weak passphrase** can be guessed by someone who has the backup.
+- **Whoever has the recovery key** can open everything.
+- **Storage providers** see the number, size and time of objects.
+- **Losing both** passphrase and recovery key. There is no other way in.
+
+## Known weak spots
+
+- The installer has no Windows certificate, so Windows calls the publisher unknown. Each release has SHA-256 hashes and a [build attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations) that ties it to this repository.
+- An update is checked, then handed to the installer from a folder that your own programs can write to. Malware running as you could swap it in that moment, and you would approve it in the Windows prompt.
+- The helper checks each operation by itself. It does not know the whole approved plan.
+- The signing key is an encrypted secret of this repository, readable only by releases from `main`. Whoever takes over the GitHub account could sign an update.
+- Text can stay in memory for a while after the vault closes. Windows may write memory to disk.
+
+## What runs on its own
+
+Every push goes through the tests, Clippy, CodeQL, `cargo audit` and `npm audit`, and once a week without a push. Actions are pinned to exact commits. Releases are built without a cache.
