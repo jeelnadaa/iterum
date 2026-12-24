@@ -653,7 +653,7 @@ impl Runner<'_> {
                 Ok(End::new(Done, if again { "On after the next restart." } else { "Turned on." }).with(json!({ "restart": again })))
             }
             Action::Fonts { folder } => self.fonts(run, r, &folder),
-            Action::Wsl { location, name, to } => self.wsl(run, r, &location, &name, &to),
+            Action::Wsl { location, name, to, version } => self.wsl(run, r, &location, &name, &to, version),
             Action::Volume { location, name } => {
                 r.back = if r.back == Back::Nothing {
                     if self.volumes()?.contains(&name) {
@@ -1158,7 +1158,7 @@ impl Runner<'_> {
         }
         Ok(x.out.lines().map(|l| l.trim().to_string()).collect())
     }
-    fn wsl(&self, run: &str, r: &mut Row, location: &str, name: &str, to: &Path) -> Result<End> {
+    fn wsl(&self, run: &str, r: &mut Row, location: &str, name: &str, to: &Path, version: Option<u64>) -> Result<End> {
         if name.is_empty() || name.starts_with('-') {
             return Err(Error::new(Code::FormatUnsupported, "this distribution has no usable name"));
         }
@@ -1172,7 +1172,11 @@ impl Runner<'_> {
             let (_keep, file) = self.unpack(run, r, location)?;
             std::fs::create_dir_all(to)?;
             self.phase(run, r, Running)?;
-            let x = self.hands.run("wsl.exe", &words(&["--import", name, &to.display().to_string(), &file.display().to_string()]), None, Duration::from_secs(6 * 3600))?;
+            let mut a = words(&["--import", name, &to.display().to_string(), &file.display().to_string()]);
+            if let Some(v @ (1 | 2)) = version {
+                a.extend(["--version".into(), v.to_string()]);
+            }
+            let x = self.hands.run("wsl.exe", &a, None, Duration::from_secs(6 * 3600))?;
             if !x.ok() {
                 let t = crate::admin::tail(&x.both());
                 return Err(Error::new(if t.contains("0x80370102") { Code::HardwareFeatureOff } else { Code::Unknown }, format!("Windows could not import it. {}", t.lines().last().unwrap_or(""))));

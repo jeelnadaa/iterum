@@ -93,7 +93,7 @@ pub enum Action {
     Driver { location: String, name: String, version: String, ids: Vec<String> },
     Feature { name: String },
     Fonts { folder: PathBuf },
-    Wsl { location: String, name: String, to: PathBuf },
+    Wsl { location: String, name: String, to: PathBuf, version: Option<u64> },
     Volume { location: String, name: String },
     /// Something only the person can do. It becomes a task.
     Person { kind: String, #[serde(default)] facts: serde_json::Value },
@@ -648,7 +648,7 @@ impl Maker<'_> {
                     };
                     let name = i.fact("distribution").to_string();
                     let base = self.r.destinations.get(&i.id).and_then(|d| places::fill(self.x.m, d).ok()).unwrap_or_else(|| self.x.m.local().join("WSL").join(iterum_format::safe::safe_name(&name)));
-                    let st = self.step(format!("wsl:{}", i.id), i, Action::Wsl { location, name, to: base.clone() }, Undo::B);
+                    let st = self.step(format!("wsl:{}", i.id), i, Action::Wsl { location, name, to: base.clone(), version: i.facts["version"].as_u64() }, Undo::B);
                     (st.bytes, st.needs, st.detail) = (i.bytes, features.iter().filter(|f| f.contains("Linux") || f.contains("VirtualMachinePlatform")).cloned().collect(), format!("Imported with Windows’ own tool, to {}", base.display()));
                 }
                 _ if i.kind == Kind::Docker => {

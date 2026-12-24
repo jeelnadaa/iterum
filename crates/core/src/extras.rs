@@ -415,7 +415,7 @@ pub fn keys(m: &Machine) -> Vec<Item> {
     out
 }
 
-pub fn wsl(m: &Machine, f: &Found) -> Vec<Item> {
+pub fn wsl(m: &Machine) -> Vec<Item> {
     let Some(k) = m.key(Hive::User, r"Software\Microsoft\Windows\CurrentVersion\Lxss") else { return vec![] };
     k.enum_keys()
         .flatten()
@@ -427,18 +427,19 @@ pub fn wsl(m: &Machine, f: &Found) -> Vec<Item> {
                 return None;
             }
             let disk = base.join(e.get_value::<String, _>("VhdFileName").unwrap_or_else(|_| "ext4.vhdx".into()));
-            let s = measure(&disk);
-            let _ = f;
+            // Windows' own `Version` value here is another number: it counts the layout of the files.
+            let version = if e.get_value::<u32, _>("Flags").unwrap_or(15) & 8 == 0 { 1 } else { 2 };
+            let s = if version == 1 { measure(&base.join("rootfs")) } else { measure(&disk) };
             Some(Item {
                 id: format!("wsl:{}", slug(&title)),
                 kind: Kind::Wsl,
                 tab: Tab::Dev,
                 name: format!("WSL: {title}"),
-                detail: format!("Linux, version {}", e.get_value::<u32, _>("Version").unwrap_or(2)),
+                detail: format!("Linux, version {version}"),
                 location: base.clone(),
                 drive: drive(m, &base),
                 bytes: s.bytes,
-                files: 1,
+                files: s.files.max(1),
                 last_used: (s.newest > 0).then_some(s.newest),
                 group: Group::Only,
                 selected: s.bytes < 40 << 30,
@@ -446,7 +447,7 @@ pub fn wsl(m: &Machine, f: &Found) -> Vec<Item> {
                 support: Support::Full,
                 adapter: "core.wsl".into(),
                 why: vec!["A whole Linux system with its own files. Iterum exports it with Windows’ own tool.".into()],
-                facts: json!({ "distribution": title }),
+                facts: json!({ "distribution": title, "version": version }),
                 forgotten: true,
                 ..Default::default()
             })

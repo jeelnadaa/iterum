@@ -140,7 +140,7 @@ pub fn run(m: &Machine, o: &Options, ctl: &Control, tell: &(dyn Fn(Tick) + Sync)
     items.extend(extras::notes(m, &f));
     items.extend(extras::notable(m, &f));
     items.extend(extras::keys(m));
-    items.extend(extras::wsl(m, &f));
+    items.extend(extras::wsl(m));
     let (volumes, note) = extras::docker(m, &running);
     items.extend(volumes);
     notes.extend(note);

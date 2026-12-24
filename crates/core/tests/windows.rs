@@ -165,6 +165,9 @@ fn real_apps_and_a_linux_leave_and_come_back() {
         ours.push(named("wsl: iterumtiny"));
     }
     println!("{ours:#?}");
+    if linux.is_some() {
+        assert!(ours[2]["facts"]["version"] == 1 && ours[2]["bytes"].as_u64() > Some(1 << 20), "{}", ours[2]);
+    }
     assert!(ours[..2].iter().all(|i| i["source"]["kind"] == "winget"), "WinGet can bring both back");
     // Only these come along. Everything else on this PC belongs to GitHub.
     app.ask("choose", json!({ "ids": all.iter().map(|i| &i["id"]).collect::<Vec<_>>(), "on": false }));
@@ -186,7 +189,7 @@ fn real_apps_and_a_linux_leave_and_come_back() {
 
     // And back.
     app.job("scan", json!({}));
-    app.ask("restore_look", json!({ "place": place }));
+    app.job("restore_look", json!({ "place": place }));
     let mut r = json!({ "conflict": "keep", "destinations": {} });
     let plan = loop {
         let p = app.ask("plan", json!({ "request": r }));
