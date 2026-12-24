@@ -1,0 +1,523 @@
+//! Reads chosen folders into a snapshot. One unreadable file never stops the rest, and never
+//! goes unmentioned.
+
+use crate::machine::Machine;
+use crate::win;
+use iterum_format::repo::{Blob, Root, Snapshot, Stats, Writer};
+use iterum_format::tree::{ChunkId, Node, NodeKind, Stream, Tree};
+use iterum_format::{Code, Error, Repo, Result, now};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::{FileTypeExt, MetadataExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+/// Pause, resume and stop, shared between the window and a run.
+#[derive(Clone, Default)]
+pub struct Control(Arc<(Mutex<(bool, bool)>, Condvar)>);
+impl Control {
+    pub fn pause(&self, on: bool) {
+        self.0.0.lock().unwrap().0 = on;
+        self.0.1.notify_all();
+    }
+    pub fn stop(&self) {
+        self.0.0.lock().unwrap().1 = true;
+        self.0.1.notify_all();
+    }
+    pub fn is_paused(&self) -> bool {
+        self.0.0.lock().unwrap().0
+    }
+    pub fn is_stopped(&self) -> bool {
+        self.0.0.lock().unwrap().1
+    }
+    /// Waits while paused. An error means the run was stopped.
+    pub fn check(&self) -> Result<()> {
+        let mut g = self.0.0.lock().unwrap();
+        while g.0 && !g.1 {
+            g = self.0.1.wait(g).unwrap();
+        }
+        if g.1 { Err(stopped()) } else { Ok(()) }
+    }
+}
+pub fn stopped() -> Error {
+    Error::new(Code::ExcludedByUser, "stopped")
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Progress {
+    pub files: u64,
+    pub bytes: u64,
+    /// Bytes that did not have to be read again.
+    pub unchanged: u64,
+    pub total_files: u64,
+    pub total_bytes: u64,
+    pub now: String,
+    pub root: String,
+    pub added: u64,
+    pub problems: u64,
+}
+
+/// Something that could not be saved, or not perfectly.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Problem {
+    pub location: String,
+    pub path: String,
+    pub code: Code,
+    pub message: String,
+    #[serde(default)]
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Exclude {
+    /// Folder or file names, `*` and `?` allowed: `*.tmp`, `node_modules`.
+    pub names: Vec<String>,
+    /// Whole paths.
+    pub paths: Vec<PathBuf>,
+    /// Leave out what tools can build again, such as `node_modules` beside a `package.json`.
+    pub rebuildable: bool,
+    /// Files above this size, in bytes. 0 means no limit.
+    pub larger_than: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct JobRoot {
+    pub location: String,
+    pub name: String,
+    pub path: PathBuf,
+    pub known_folder: Option<String>,
+    /// When given, only these patterns below `path`: `settings.json`, `snippets/**`.
+    pub include: Vec<String>,
+    pub exclude: Exclude,
+}
+
+#[derive(Default)]
+pub struct Job {
+    pub name: String,
+    pub roots: Vec<JobRoot>,
+    /// Extra records by name: `manifest`, `coverage`, `settings`.
+    pub records: BTreeMap<String, Vec<u8>>,
+    /// Download files that only exist online.
+    pub download_cloud: bool,
+    /// Read everything again, even files that look unchanged.
+    pub reread: bool,
+    pub total_files: u64,
+    pub total_bytes: u64,
+    /// Drive mount → the same drive as it was a moment ago, for files that are in use.
+    pub shadows: HashMap<PathBuf, PathBuf>,
+}
+
+struct Run<'a> {
+    w: &'a Writer<'a>,
+    job: &'a Job,
+    ctl: &'a Control,
+    tell: &'a (dyn Fn(&Progress) + Sync),
+    p: Mutex<(Progress, Instant)>,
+    stats: Mutex<Stats>,
+    problems: Mutex<Vec<Problem>>,
+    links: Mutex<HashMap<u64, u64>>,
+    /// Bytes read so far of the file being worked on, so large files show movement.
+    live: AtomicU64,
+}
+
+pub fn run(repo: &Arc<Repo>, m: &Machine, job: &Job, ctl: &Control, tell: &(dyn Fn(&Progress) + Sync)) -> Result<(Snapshot, Vec<Problem>)> {
+    let started = Instant::now();
+    let _awake = win::Awake::new();
+    let guard = repo.write_lock(&format!("Iterum on {}", m.computer))?;
+    let before = repo.snapshots()?.into_iter().rfind(|s| s.computer == m.computer && s.user == m.user);
+    let w = Writer::new(repo);
+    let r = Run {
+        w: &w,
+        job,
+        ctl,
+        tell,
+        p: Mutex::new((Progress { total_files: job.total_files, total_bytes: job.total_bytes, ..Default::default() }, Instant::now() - Duration::from_secs(1))),
+        stats: Mutex::default(),
+        problems: Mutex::default(),
+        links: Mutex::default(),
+        live: AtomicU64::new(0),
+    };
+    let mut roots = Vec::new();
+    for root in &job.roots {
+        ctl.check()?;
+        r.p.lock().unwrap().0.root = root.name.clone();
+        let old = before.as_ref().and_then(|s| s.roots.iter().find(|o| o.location == root.location)).map(|o| o.tree);
+        let was = r.stats.lock().unwrap().clone();
+        let tree = match std::fs::symlink_metadata(win::verbatim(&root.path)) {
+            Ok(meta) if meta.is_dir() => match r.folder(root, &root.path, "", old.as_ref()) {
+                Ok(t) => t,
+                Err(e) if fatal(&e) => return Err(e),
+                Err(e) => {
+                    r.problem(root, "", &e, 0);
+                    continue;
+                }
+            },
+            // A single file is kept in a folder of its own.
+            Ok(meta) => {
+                let old = old.map(|t| repo.tree(&t)).transpose().unwrap_or(None).and_then(|t| t.nodes.into_iter().next());
+                let name = root.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let n = r.node(root, &root.path, &name, &name, &meta, old.as_ref())?;
+                w.tree(&Tree { nodes: n.into_iter().collect() })?
+            }
+            Err(e) => {
+                r.problem(root, "", &e.into(), 0);
+                continue;
+            }
+        };
+        let s = r.stats.lock().unwrap();
+        roots.push(Root {
+            location: root.location.clone(),
+            name: root.name.clone(),
+            original: root.path.display().to_string(),
+            known_folder: root.known_folder.clone(),
+            volume: m.drive_of(&root.path).map(|d| serde_json::to_value(&d.volume)).transpose()?.unwrap_or_default(),
+            tree,
+            files: s.files - was.files,
+            bytes: s.bytes - was.bytes,
+        });
+    }
+    ctl.check()?;
+    let problems = r.problems.into_inner().unwrap();
+    let mut stats = r.stats.into_inner().unwrap();
+    stats.problems = problems.len() as u64;
+    stats.seconds = started.elapsed().as_secs();
+    let mut records: BTreeMap<String, Blob> = job.records.iter().map(|(n, b)| Ok((n.clone(), w.blob(b)?))).collect::<Result<_>>()?;
+    records.insert("problems".into(), w.record(&problems)?);
+    let s = Snapshot {
+        time: now(),
+        parent: before.map(|b| ChunkId(b.id)),
+        name: job.name.clone(),
+        computer: m.computer.clone(),
+        user: m.user.clone(),
+        made_with: format!("Iterum {}", env!("CARGO_PKG_VERSION")),
+        roots,
+        stats,
+        records,
+        ..Default::default()
+    };
+    Ok((repo.commit(&guard, &w, s)?, problems))
+}
+
+/// Errors about the storage or the whole run, as opposed to one file.
+fn fatal(e: &Error) -> bool {
+    e.message.starts_with(STORAGE) || e.message == "stopped"
+}
+const STORAGE: &str = "The backup drive: ";
+
+impl Run<'_> {
+    fn problem(&self, root: &JobRoot, path: &str, e: &Error, size: u64) {
+        self.problems.lock().unwrap().push(Problem { location: root.location.clone(), path: path.into(), code: e.code, message: e.message.clone(), size });
+        self.p.lock().unwrap().0.problems += 1;
+    }
+    fn step(&self, now: &str, files: u64, bytes: u64, unchanged: u64) {
+        let mut g = self.p.lock().unwrap();
+        let (p, last) = &mut *g;
+        p.files += files;
+        p.bytes += bytes;
+        p.unchanged += unchanged;
+        if last.elapsed() > Duration::from_millis(120) {
+            *last = Instant::now();
+            p.now = now.into();
+            p.added = self.w.added();
+            let mut q = p.clone();
+            drop(g);
+            q.bytes += self.live.load(Relaxed);
+            (self.tell)(&q);
+        }
+    }
+
+    fn folder(&self, root: &JobRoot, dir: &Path, rel: &str, old: Option<&ChunkId>) -> Result<ChunkId> {
+        self.ctl.check()?;
+        let old: HashMap<String, Node> = old.and_then(|o| self.w.repo().tree(o).ok()).unwrap_or_default().nodes.into_iter().map(|n| (n.name.clone(), n)).collect();
+        let entries: Vec<_> = std::fs::read_dir(win::verbatim(dir))?.collect();
+        let names: Vec<String> = entries.iter().flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect();
+        let nodes: Vec<Option<Node>> = entries
+            .into_par_iter()
+            .map(|e| {
+                let e = match e {
+                    Ok(e) => e,
+                    Err(e) => {
+                        self.problem(root, rel, &e.into(), 0);
+                        return Ok(None);
+                    }
+                };
+                let raw = e.file_name();
+                let name = raw.to_string_lossy().into_owned();
+                let path = dir.join(&raw);
+                let below = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+                let meta = match e.metadata() {
+                    Ok(m) => m,
+                    Err(e) => {
+                        self.problem(root, &below, &e.into(), 0);
+                        return Ok(None);
+                    }
+                };
+                if excluded(&root.exclude, &path, &name, &names, meta.is_dir(), meta.file_size()) {
+                    // The name stays, so “Where is it?” can say that it was skipped.
+                    let kind = if meta.is_dir() { NodeKind::Dir } else { NodeKind::File };
+                    return Ok(Some(Node { name, kind, size: if meta.is_dir() { 0 } else { meta.file_size() }, problem: Some(Code::ExcludedByUser), ..Default::default() }));
+                }
+                if !root.include.is_empty() && !wanted(&root.include, &below, meta.is_dir()) {
+                    return Ok(None);
+                }
+                let mut n = self.node(root, &path, &name, &below, &meta, old.get(&name))?;
+                if let Some(n) = &mut n
+                    && raw.to_str().is_none()
+                {
+                    n.raw_name = Some(raw.encode_wide().collect());
+                }
+                Ok(n)
+            })
+            .collect::<Result<_>>()?;
+        self.w.tree(&Tree { nodes: nodes.into_iter().flatten().collect() }).map_err(|e| Error::new(e.code, format!("{STORAGE}{}", e.message)))
+    }
+
+    /// Everything about one name. `None` when even that could not be read.
+    fn node(&self, root: &JobRoot, path: &Path, name: &str, rel: &str, meta: &std::fs::Metadata, old: Option<&Node>) -> Result<Option<Node>> {
+        self.ctl.check()?;
+        let a = meta.file_attributes();
+        let mut n = Node { name: name.into(), attributes: a & (win::KEEP_ATTRIBUTES | win::ENCRYPTED), modified: meta.last_write_time(), created: meta.creation_time(), ..Default::default() };
+        let t = meta.file_type();
+        if t.is_symlink() || t.is_symlink_dir() || t.is_symlink_file() {
+            let junction = junction::exists(path).unwrap_or(false);
+            n.kind = if junction { NodeKind::Junction } else { NodeKind::Link };
+            let to = if junction { junction::get_target(path).ok() } else { std::fs::read_link(path).ok() };
+            n.target = to.map(|t| t.to_string_lossy().into_owned());
+            n.attributes |= a & 0x10; // whether it points to a folder
+            return Ok(Some(n));
+        }
+        if t.is_dir() {
+            n.kind = NodeKind::Dir;
+            n.security = win::own_security(path);
+            n.streams = self.streams(path).unwrap_or_default();
+            match self.folder(root, path, rel, old.and_then(|o| o.tree.as_ref())) {
+                Ok(t) => n.tree = Some(t),
+                Err(e) if fatal(&e) => return Err(e),
+                Err(e) => {
+                    self.problem(root, rel, &e, 0);
+                    n.problem = Some(e.code);
+                }
+            }
+            self.stats.lock().unwrap().folders += 1;
+            return Ok(Some(n));
+        }
+        n.size = meta.file_size();
+        if win::is_cloud_only(a) && !self.job.download_cloud {
+            n.kind = NodeKind::CloudOnly;
+            self.step(rel, 1, 0, 0);
+            return Ok(Some(n));
+        }
+        if let Some(o) = old
+            && !self.job.reread
+            && o.kind == NodeKind::File
+            && o.is_saved()
+            && (o.size, o.modified, o.created) == (n.size, n.modified, n.created)
+            && self.w.repo().has_all(&o.content)
+            && o.streams.iter().all(|s| self.w.repo().has_all(&s.content))
+        {
+            let same = Node { attributes: n.attributes, name: n.name, ..o.clone() };
+            self.count(&same, false, false);
+            self.step(rel, 1, same.size, same.size);
+            return Ok(Some(same));
+        }
+        match self.read(path, &mut n) {
+            Ok(steady) => {
+                self.count(&n, old.is_none(), true);
+                if !steady {
+                    self.problem(root, rel, &Error::new(Code::FileInUse, "it kept changing while it was read, so the copy may be uneven"), n.size);
+                }
+            }
+            Err(e) if fatal(&e) => return Err(e),
+            Err(e) => {
+                let who = if e.code == Code::FileInUse { win::who_uses(path) } else { vec![] };
+                let e = if who.is_empty() { e } else { Error::new(e.code, format!("open in {}", who.join(", "))) };
+                self.problem(root, rel, &e, n.size);
+                n.problem = Some(e.code);
+                n.content.clear();
+            }
+        }
+        self.step(rel, 1, n.size, 0);
+        Ok(Some(n))
+    }
+
+    fn count(&self, n: &Node, new: bool, read: bool) {
+        let mut s = self.stats.lock().unwrap();
+        s.files += 1;
+        s.bytes += n.size;
+        s.new_files += u64::from(new);
+        s.changed_files += u64::from(read && !new);
+    }
+
+    /// Fills in the content. `Ok(false)` when the file would not hold still.
+    fn read(&self, path: &Path, n: &mut Node) -> Result<bool> {
+        let mut last = Error::new(Code::Unknown, "");
+        for attempt in 0..3 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(150 * attempt));
+            }
+            let f = match win::open_shared(path).map_err(Error::from).or_else(|e| self.from_shadow(path, e)) {
+                Ok(f) => f,
+                Err(e) if e.code == Code::FileInUse => {
+                    last = e;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            let before = win::facts(&f)?;
+            n.content.clear();
+            let content = &mut n.content;
+            let mut source = None;
+            let r = self.w.stream(Marked(&f, &mut source), &mut |bytes, ids| {
+                content.extend(ids);
+                self.live.fetch_add(bytes, Relaxed);
+                self.step("", 0, 0, 0);
+                self.ctl.check()
+            });
+            self.live.store(0, Relaxed);
+            let (size, hash) = match (r, source) {
+                (Ok(r), _) => r,
+                (Err(_), Some(e)) if e.code == Code::FileInUse => {
+                    last = e; // part of it is locked
+                    continue;
+                }
+                (Err(_), Some(e)) => return Err(e),
+                (Err(e), None) if e.message == "stopped" => return Err(e),
+                (Err(e), None) => return Err(Error::new(e.code, format!("{STORAGE}{}", e.message))),
+            };
+            let after = win::facts(&f)?;
+            (n.size, n.hash, n.file_id, n.modified) = (size, Some(hash), after.id, after.modified);
+            if after.links > 1 {
+                n.hard_link = Some(*self.links.lock().unwrap().entry(after.id).or_insert(after.id));
+            }
+            if before == after && size == after.size {
+                n.streams = self.streams(path)?;
+                n.security = win::own_security(path);
+                return Ok(true);
+            }
+            last = Error::new(Code::FileInUse, "changing");
+        }
+        if n.hash.is_some() { Ok(false) } else { Err(last) }
+    }
+
+    /// The same file in a snapshot of the drive, for when another program has it locked.
+    fn from_shadow(&self, path: &Path, e: Error) -> Result<std::fs::File> {
+        if e.code == Code::FileInUse
+            && let Some((mount, shadow)) = self.job.shadows.iter().find(|(m, _)| crate::machine::starts_with(path, m))
+        {
+            return Ok(std::fs::File::open(shadow.join(crate::machine::below(path, mount)))?);
+        }
+        Err(e)
+    }
+
+    fn streams(&self, path: &Path) -> Result<Vec<Stream>> {
+        win::streams(path)
+            .into_iter()
+            .filter(|(_, size)| *size < 64 << 20)
+            .map(|(name, size)| {
+                let mut p = win::verbatim(path).into_os_string();
+                p.push(format!(":{name}"));
+                let b = std::fs::read(&p)?;
+                Ok(Stream { name, size, content: self.w.blob(&b)?.content })
+            })
+            .collect()
+    }
+}
+
+/// Remembers a problem with the file being read, to tell it apart from one with the backup drive.
+struct Marked<'a>(&'a std::fs::File, &'a mut Option<Error>);
+impl std::io::Read for Marked<'_> {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(b).inspect_err(|e| *self.1 = Some(std::io::Error::from_raw_os_error(e.raw_os_error().unwrap_or(0)).into()))
+    }
+}
+
+// ---- what to leave out -----------------------------------------------------------------
+
+/// `*` and `?`, without case. Both sides are single names.
+pub fn matches(pattern: &str, name: &str) -> bool {
+    fn go(p: &[char], n: &[char]) -> bool {
+        match (p.first(), n.first()) {
+            (None, None) => true,
+            (Some('*'), _) => go(&p[1..], n) || (!n.is_empty() && go(p, &n[1..])),
+            (Some('?'), Some(_)) => go(&p[1..], &n[1..]),
+            (Some(a), Some(b)) => a == b && go(&p[1..], &n[1..]),
+            _ => false,
+        }
+    }
+    let c = |s: &str| s.to_lowercase().chars().collect::<Vec<_>>();
+    // Runs of stars are one star, so a hostile recipe cannot make this slow.
+    let mut p = c(pattern);
+    p.dedup_by(|a, b| *a == '*' && *b == '*');
+    go(&p, &c(name))
+}
+
+/// Path patterns with `/`, where `**` stands for any number of folders.
+pub fn wanted(patterns: &[String], rel: &str, is_dir: bool) -> bool {
+    fn go(p: &[&str], r: &[&str], partial: bool) -> bool {
+        match (p.first(), r.first()) {
+            (None, None) => true,
+            (Some(&"**"), None) => true,
+            (_, None) => partial, // a folder on the way to something wanted
+            (Some(&"**"), Some(_)) => go(&p[1..], r, partial) || go(p, &r[1..], partial),
+            (Some(a), Some(b)) => matches(a, b) && go(&p[1..], &r[1..], partial),
+            (None, Some(_)) => false,
+        }
+    }
+    let r: Vec<&str> = rel.split('/').collect();
+    patterns.iter().any(|p| go(&p.split('/').collect::<Vec<_>>(), &r, is_dir))
+}
+
+/// Folders a tool makes again by itself, recognised by what lies beside them.
+pub fn rebuildable(name: &str, beside: &[String]) -> bool {
+    let has = |n: &str| beside.iter().any(|b| b == n);
+    let ends = |e: &str| beside.iter().any(|b| b.ends_with(e));
+    match name.to_lowercase().as_str() {
+        "node_modules" | "bower_components" => has("package.json") || has("bower.json"),
+        "target" => has("cargo.toml") || has("pom.xml"),
+        "__pycache__" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".tox" => true,
+        ".venv" | "venv" => has("requirements.txt") || has("pyproject.toml") || has("setup.py") || has("pipfile") || has("uv.lock"),
+        "bin" | "obj" => ends(".csproj") || ends(".fsproj") || ends(".vbproj"),
+        "build" | ".gradle" => has("build.gradle") || has("build.gradle.kts") || has("settings.gradle") || has("settings.gradle.kts"),
+        ".next" | ".nuxt" | ".turbo" | ".parcel-cache" | ".svelte-kit" | ".angular" => has("package.json"),
+        ".vs" => ends(".sln") || ends(".slnx"),
+        ".dart_tool" => has("pubspec.yaml"),
+        ".terraform" => ends(".tf"),
+        _ => false,
+    }
+}
+
+pub fn excluded(x: &Exclude, path: &Path, name: &str, beside: &[String], is_dir: bool, size: u64) -> bool {
+    (is_dir && x.rebuildable && rebuildable(name, beside))
+        || (!is_dir && x.larger_than > 0 && size > x.larger_than)
+        || x.names.iter().any(|p| matches(p, name))
+        || x.paths.iter().any(|p| crate::machine::same_path(path, p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patterns() {
+        assert!(matches("*.TMP", "a.tmp") && !matches("*.tmp", "a.tmpx") && matches("a?c*", "abcdef") && matches("****x", "yx"));
+        let p = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let w = p(&["settings.json", "snippets/**", "a/*/keys.txt"]);
+        assert!(wanted(&w, "settings.json", false) && wanted(&w, "snippets", true) && wanted(&w, "snippets/x/y.json", false));
+        assert!(wanted(&w, "a", true) && wanted(&w, "a/b", true) && wanted(&w, "a/b/keys.txt", false));
+        assert!(!wanted(&w, "a/b/other.txt", false) && !wanted(&w, "tokens.json", false) && !wanted(&w, "cache", true));
+    }
+
+    #[test]
+    fn only_folders_with_proof_beside_them_count_as_rebuildable() {
+        let b = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(rebuildable("node_modules", &b(&["package.json"])));
+        assert!(!rebuildable("node_modules", &b(&["thesis.docx"])));
+        assert!(!rebuildable("target", &b(&["photo.jpg"])) && !rebuildable("bin", &b(&["tool.exe"])) && !rebuildable("build", &[]));
+    }
+}
