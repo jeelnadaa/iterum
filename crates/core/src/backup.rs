@@ -488,12 +488,13 @@ pub fn rebuildable(name: &str, beside: &[String]) -> bool {
         ".vs" => ends(".sln") || ends(".slnx"),
         ".dart_tool" => has("pubspec.yaml"),
         ".terraform" => ends(".tf"),
+        ".pnpm-store" => true,
         _ => false,
     }
 }
 
 pub fn excluded(x: &Exclude, path: &Path, name: &str, beside: &[String], is_dir: bool, size: u64) -> bool {
-    (is_dir && x.rebuildable && rebuildable(name, beside))
+    (is_dir && x.rebuildable && (rebuildable(name, beside) || path.join("pyvenv.cfg").is_file() || path.join("CACHEDIR.TAG").is_file()))
         || (!is_dir && x.larger_than > 0 && size > x.larger_than)
         || x.names.iter().any(|p| matches(p, name))
         || x.paths.iter().any(|p| crate::machine::same_path(path, p))

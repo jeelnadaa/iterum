@@ -1,0 +1,56 @@
+# The only Windows settings Iterum reads and puts back. All belong to the signed-in person.
+# from: the first Windows build it exists on. effect: what has to restart to show it.
+
+- { id: apps-light, group: Appearance, name: Light or dark apps, key: 'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', value: AppsUseLightTheme, from: 17763 }
+- { id: system-light, group: Appearance, name: Light or dark taskbar and Start, key: 'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', value: SystemUsesLightTheme, from: 18362 }
+- { id: transparency, group: Appearance, name: Transparency effects, key: 'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', value: EnableTransparency, from: 17763 }
+- { id: accent-titles, group: Appearance, name: Accent colour on title bars, key: 'Software\Microsoft\Windows\DWM', value: ColorPrevalence, from: 17763 }
+- { id: wallpaper-style, group: Appearance, name: How the wallpaper fits, key: 'Control Panel\Desktop', value: WallpaperStyle, from: 17763, effect: sign-in }
+
+- { id: taskbar-align, group: Taskbar and Start, name: Taskbar alignment, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: TaskbarAl, from: 22000 }
+- { id: task-view, group: Taskbar and Start, name: Task view button, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: ShowTaskViewButton, from: 17763 }
+- { id: taskbar-all, group: Taskbar and Start, name: Taskbar on every display, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: MMTaskbarEnabled, from: 17763, effect: explorer }
+- { id: taskbar-which, group: Taskbar and Start, name: Where taskbar apps show, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: MMTaskbarMode, from: 17763, effect: explorer }
+- { id: taskbar-combine, group: Taskbar and Start, name: Combine taskbar buttons, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: TaskbarGlomLevel, from: 17763, effect: explorer }
+- { id: clock-seconds, group: Taskbar and Start, name: Seconds in the clock, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: ShowSecondsInSystemClock, from: 17763, effect: explorer }
+- { id: end-task, group: Taskbar and Start, name: End task in the taskbar menu, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings', value: TaskbarEndTask, from: 22631 }
+- { id: search-box, group: Taskbar and Start, name: Search on the taskbar, key: 'Software\Microsoft\Windows\CurrentVersion\Search', value: SearchboxTaskbarMode, from: 17763 }
+- { id: start-layout, group: Taskbar and Start, name: More pins or recommendations, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: Start_Layout, from: 22000 }
+- { id: start-recent, group: Taskbar and Start, name: Recent files in Start, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: Start_TrackDocs, from: 17763 }
+
+- { id: extensions, group: File Explorer, name: File name extensions, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: HideFileExt, from: 17763, effect: explorer }
+- { id: hidden, group: File Explorer, name: Hidden files, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: Hidden, from: 17763, effect: explorer }
+- { id: system-files, group: File Explorer, name: Protected system files, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: ShowSuperHidden, from: 17763, effect: explorer }
+- { id: opens-to, group: File Explorer, name: What File Explorer opens to, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: LaunchTo, from: 17763 }
+- { id: all-folders, group: File Explorer, name: All folders at the side, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: NavPaneShowAllFolders, from: 17763, effect: explorer }
+- { id: compact, group: File Explorer, name: Compact view, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: UseCompactMode, from: 22000, effect: explorer }
+- { id: checkboxes, group: File Explorer, name: Item check boxes, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', value: AutoCheckSelect, from: 17763, effect: explorer }
+- { id: full-path, group: File Explorer, name: Full path in the title bar, key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\CabinetState', value: FullPath, from: 17763, effect: explorer }
+
+- { id: pointer-speed, group: Input, name: Pointer speed, key: 'Control Panel\Mouse', value: MouseSensitivity, from: 17763, effect: sign-in }
+- { id: pointer-precision, group: Input, name: Pointer precision, key: 'Control Panel\Mouse', value: MouseSpeed, from: 17763, effect: sign-in }
+- { id: pointer-threshold-1, group: Input, name: Pointer precision (first step), key: 'Control Panel\Mouse', value: MouseThreshold1, from: 17763, effect: sign-in }
+- { id: pointer-threshold-2, group: Input, name: Pointer precision (second step), key: 'Control Panel\Mouse', value: MouseThreshold2, from: 17763, effect: sign-in }
+- { id: double-click, group: Input, name: Double-click speed, key: 'Control Panel\Mouse', value: DoubleClickSpeed, from: 17763, effect: sign-in }
+- { id: left-handed, group: Input, name: Left-handed mouse, key: 'Control Panel\Mouse', value: SwapMouseButtons, from: 17763, effect: sign-in }
+- { id: wheel-lines, group: Input, name: Lines per wheel step, key: 'Control Panel\Desktop', value: WheelScrollLines, from: 17763, effect: sign-in }
+- { id: key-delay, group: Input, name: Key repeat delay, key: 'Control Panel\Keyboard', value: KeyboardDelay, from: 17763, effect: sign-in }
+- { id: key-speed, group: Input, name: Key repeat speed, key: 'Control Panel\Keyboard', value: KeyboardSpeed, from: 17763, effect: sign-in }
+- { id: num-lock, group: Input, name: Num Lock at sign-in, key: 'Control Panel\Keyboard', value: InitialKeyboardIndicators, from: 17763, effect: sign-in }
+- { id: clipboard-history, group: Input, name: Clipboard history, key: 'Software\Microsoft\Clipboard', value: EnableClipboardHistory, from: 17763 }
+
+- { id: text-size, group: Accessibility, name: Text size, key: 'Software\Microsoft\Accessibility', value: TextScaleFactor, from: 17763, effect: sign-in }
+- { id: sticky-keys, group: Accessibility, name: Sticky keys, key: 'Control Panel\Accessibility\StickyKeys', value: Flags, from: 17763, effect: sign-in }
+- { id: toggle-keys, group: Accessibility, name: Toggle keys, key: 'Control Panel\Accessibility\ToggleKeys', value: Flags, from: 17763, effect: sign-in }
+- { id: filter-keys, group: Accessibility, name: Filter keys, key: 'Control Panel\Accessibility\Keyboard Response', value: Flags, from: 17763, effect: sign-in }
+- { id: cursor-width, group: Accessibility, name: Text cursor width, key: 'Control Panel\Desktop', value: CaretWidth, from: 17763, effect: sign-in }
+
+- { id: short-date, group: Region, name: Short date, key: 'Control Panel\International', value: sShortDate, from: 17763, effect: sign-in }
+- { id: long-date, group: Region, name: Long date, key: 'Control Panel\International', value: sLongDate, from: 17763, effect: sign-in }
+- { id: short-time, group: Region, name: Short time, key: 'Control Panel\International', value: sShortTime, from: 17763, effect: sign-in }
+- { id: long-time, group: Region, name: Long time, key: 'Control Panel\International', value: sTimeFormat, from: 17763, effect: sign-in }
+- { id: first-day, group: Region, name: First day of the week, key: 'Control Panel\International', value: iFirstDayOfWeek, from: 17763, effect: sign-in }
+- { id: decimal, group: Region, name: Decimal sign, key: 'Control Panel\International', value: sDecimal, from: 17763, effect: sign-in }
+- { id: thousands, group: Region, name: Thousands sign, key: 'Control Panel\International', value: sThousand, from: 17763, effect: sign-in }
+- { id: list-sign, group: Region, name: List separator, key: 'Control Panel\International', value: sList, from: 17763, effect: sign-in }
+- { id: measure, group: Region, name: Measurement system, key: 'Control Panel\International', value: iMeasure, from: 17763, effect: sign-in }

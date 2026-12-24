@@ -1,0 +1,1134 @@
+# How Iterum recognises apps and which settings it may copy. One recipe for each app.
+# The fields are explained in docs/RECIPES.md. Folders named here are the only ones a recipe can touch.
+
+- schema: 1
+  id: core.vscode
+  name: Visual Studio Code
+  version: 1.0.0
+  identify:
+    winget: [Microsoft.VisualStudioCode]
+    name: '^(Microsoft )?Visual Studio Code( \(User\))?$'
+  install:
+    source: winget
+    version_policy: latest
+    destination: any
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Code/User'
+      include: ['settings.json', 'keybindings.json', 'tasks.json', 'mcp.json', 'snippets/**', 'profiles/**', 'prompts/**']
+  closes: [code.exe]
+  verify:
+    - executable: code
+      args: ['--version']
+  limits:
+    - 'Some extensions ask you to sign in again.'
+
+- schema: 1
+  id: core.vscode-insiders
+  name: Visual Studio Code Insiders
+  version: 1.0.0
+  identify:
+    winget: [Microsoft.VisualStudioCode.Insiders]
+    name: '^(Microsoft )?Visual Studio Code Insiders( \(User\))?$'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Code - Insiders/User'
+      include: ['settings.json', 'keybindings.json', 'tasks.json', 'mcp.json', 'snippets/**', 'profiles/**', 'prompts/**']
+  limits:
+    - 'Some extensions ask you to sign in again.'
+
+- schema: 1
+  id: core.vscodium
+  name: VSCodium
+  version: 1.0.0
+  identify:
+    winget: [VSCodium.VSCodium]
+    name: '^VSCodium( \(User\))?$'
+  install:
+    source: winget
+    version_policy: latest
+    destination: any
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'VSCodium/User'
+      include: ['settings.json', 'keybindings.json', 'tasks.json', 'mcp.json', 'snippets/**', 'profiles/**', 'prompts/**']
+  closes: [vscodium.exe]
+
+- schema: 1
+  id: core.cursor
+  name: Cursor
+  version: 1.0.0
+  identify:
+    winget: [Anysphere.Cursor]
+    name: '^Cursor( \(User\))?$'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Cursor/User'
+      include: ['settings.json', 'keybindings.json', 'tasks.json', 'mcp.json', 'snippets/**', 'profiles/**', 'prompts/**']
+  closes: [cursor.exe]
+  signs_in: true
+  limits:
+    - 'You will need to sign in again.'
+
+- schema: 1
+  id: core.notepad-plus-plus
+  name: Notepad++
+  version: 1.0.0
+  identify:
+    winget: [Notepad++.Notepad++]
+  install:
+    source: winget
+    version_policy: latest
+    destination: any
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Notepad++'
+      exclude: ['plugins/**']
+  closes: [notepad++.exe]
+  limits:
+    - 'Plug-ins are listed but installed again by you.'
+
+- schema: 1
+  id: core.sublime-text
+  name: Sublime Text
+  version: 1.0.0
+  identify:
+    winget: [SublimeHQ.SublimeText.4, SublimeHQ.SublimeText.3]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Sublime Text/Packages/User'
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Sublime Text 3/Packages/User'
+  licence: true
+  limits:
+    - 'The licence has to be entered again.'
+
+- schema: 1
+  id: core.neovim
+  name: Neovim
+  version: 1.0.0
+  identify:
+    winget: [Neovim.Neovim]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:local_app_data
+      path: 'nvim'
+  verify:
+    - executable: nvim
+      args: ['--version']
+
+- schema: 1
+  id: core.obsidian
+  name: Obsidian
+  version: 1.0.0
+  identify:
+    winget: [Obsidian.Obsidian]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'obsidian'
+      include: ['obsidian.json']
+  closes: [obsidian.exe]
+  limits:
+    - 'Your vaults are ordinary folders and are listed on their own.'
+
+- schema: 1
+  id: core.joplin
+  name: Joplin
+  version: 1.0.0
+  identify:
+    winget: [Joplin.Joplin]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: data
+      root: known_folder:profile
+      path: '.config/joplin-desktop'
+      exclude: ['cache/**', 'tmp/**']
+  closes: [joplin.exe]
+
+- schema: 1
+  id: core.zotero
+  name: Zotero
+  version: 1.0.0
+  identify:
+    winget: [DigitalScholar.Zotero]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: data
+      root: known_folder:profile
+      path: 'Zotero'
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Zotero/Zotero/Profiles'
+  closes: [zotero.exe]
+
+- schema: 1
+  id: core.anki
+  name: Anki
+  version: 1.0.0
+  identify:
+    winget: [Anki.Anki]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: data
+      root: known_folder:roaming_app_data
+      path: 'Anki2'
+      exclude: ['logs/**']
+  closes: [anki.exe]
+
+- schema: 1
+  id: core.calibre
+  name: calibre
+  version: 1.0.0
+  identify:
+    winget: [calibre.calibre]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'calibre'
+      exclude: ['caches/**']
+  closes: [calibre.exe]
+  limits:
+    - 'The book library is an ordinary folder and is listed on its own.'
+
+- schema: 1
+  id: core.obs
+  name: OBS Studio
+  version: 1.0.0
+  identify:
+    winget: [OBSProject.OBSStudio]
+  install:
+    source: winget
+    version_policy: latest
+    destination: any
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'obs-studio'
+      include: ['basic/**', 'global.ini', 'user.ini', 'plugin_config/**']
+      exclude: ['logs/**', 'crashes/**', 'profiler_data/**', 'updates/**', 'plugin_config/obs-browser/**']
+  closes: [obs64.exe]
+  limits:
+    - 'Streaming accounts have to be connected again. Media used in scenes must be in the backup too.'
+
+- schema: 1
+  id: core.blender
+  name: Blender
+  version: 1.0.0
+  identify:
+    winget: [BlenderFoundation.Blender]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Blender Foundation/Blender'
+      exclude: ['**/cache/**']
+  closes: [blender.exe]
+
+- schema: 1
+  id: core.gimp
+  name: GIMP
+  version: 1.0.0
+  identify:
+    winget: [GIMP.GIMP.3, GIMP.GIMP.2, GIMP.GIMP]
+    name: '^GIMP '
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'GIMP'
+      exclude: ['**/tmp/**', '**/gimpswap*']
+  closes: [gimp-3.exe, gimp-2.10.exe]
+
+- schema: 1
+  id: core.inkscape
+  name: Inkscape
+  version: 1.0.0
+  identify:
+    winget: [Inkscape.Inkscape]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'inkscape'
+  closes: [inkscape.exe]
+
+- schema: 1
+  id: core.krita
+  name: Krita
+  version: 1.0.0
+  identify:
+    winget: [KDE.Krita]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: data
+      root: known_folder:roaming_app_data
+      path: 'krita'
+    - role: config
+      root: known_folder:local_app_data
+      path: ''
+      include: ['kritarc', 'kritadisplayrc', 'kritashortcutsrc']
+  closes: [krita.exe]
+
+- schema: 1
+  id: core.audacity
+  name: Audacity
+  version: 1.0.0
+  identify:
+    winget: [Audacity.Audacity]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'audacity'
+      exclude: ['SessionData/**']
+  closes: [audacity.exe]
+
+- schema: 1
+  id: core.handbrake
+  name: HandBrake
+  version: 1.0.0
+  identify:
+    winget: [HandBrake.HandBrake]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'HandBrake'
+      include: ['presets.json', 'settings.json']
+
+- schema: 1
+  id: core.vlc
+  name: VLC media player
+  version: 1.0.0
+  identify:
+    winget: [VideoLAN.VLC]
+  install:
+    source: winget
+    version_policy: latest
+    destination: any
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'vlc'
+      include: ['vlcrc', 'vlc-qt-interface.ini', 'ml.xspf']
+  closes: [vlc.exe]
+
+- schema: 1
+  id: core.foobar2000
+  name: foobar2000
+  version: 1.0.0
+  identify:
+    winget: [PeterPawlowski.foobar2000]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'foobar2000-v2'
+      exclude: ['cache/**']
+  closes: [foobar2000.exe]
+
+- schema: 1
+  id: core.sharex
+  name: ShareX
+  version: 1.0.0
+  identify:
+    winget: [ShareX.ShareX]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:documents
+      path: 'ShareX'
+      include: ['ApplicationConfig.json', 'HotkeysConfig.json']
+    - role: secrets
+      root: known_folder:documents
+      path: 'ShareX'
+      include: ['UploadersConfig.json']
+      secret: true
+  closes: [sharex.exe]
+
+- schema: 1
+  id: core.greenshot
+  name: Greenshot
+  version: 1.0.0
+  identify:
+    winget: [Greenshot.Greenshot]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Greenshot'
+      include: ['Greenshot.ini']
+  closes: [greenshot.exe]
+
+- schema: 1
+  id: core.everything
+  name: Everything
+  version: 1.0.0
+  identify:
+    winget: [voidtools.Everything]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Everything'
+      include: ['Everything.ini', '*.csv']
+  closes: [everything.exe]
+
+- schema: 1
+  id: core.powertoys
+  name: PowerToys
+  version: 1.0.0
+  identify:
+    winget: [Microsoft.PowerToys]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:local_app_data
+      path: 'Microsoft/PowerToys'
+      include: ['*.json', '*/settings.json', '*/*.json', 'FancyZones/**', 'Workspaces/**']
+      exclude: ['**/Logs/**', 'UpdateState.json']
+  closes: [powertoys.exe]
+
+- schema: 1
+  id: core.autohotkey
+  name: AutoHotkey
+  version: 1.0.0
+  identify:
+    winget: [AutoHotkey.AutoHotkey]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:documents
+      path: 'AutoHotkey'
+
+- schema: 1
+  id: core.rainmeter
+  name: Rainmeter
+  version: 1.0.0
+  identify:
+    winget: [Rainmeter.Rainmeter]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Rainmeter'
+      include: ['*.ini', '*.data', 'Layouts/**']
+    - role: data
+      root: known_folder:documents
+      path: 'Rainmeter/Skins'
+  closes: [rainmeter.exe]
+
+- schema: 1
+  id: core.stream-deck
+  name: Elgato Stream Deck
+  version: 1.0.0
+  identify:
+    winget: [Elgato.StreamDeck]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Elgato/StreamDeck'
+      include: ['ProfilesV2/**', 'ProfilesV3/**', 'Plugins/**']
+  closes: [streamdeck.exe]
+
+- schema: 1
+  id: core.7zip
+  name: 7-Zip
+  version: 1.0.0
+  identify:
+    winget: [7zip.7zip]
+    name: '^7-Zip'
+  install:
+    source: winget
+    version_policy: latest
+    destination: any
+  registry: ['Software/7-Zip']
+
+- schema: 1
+  id: core.winrar
+  name: WinRAR
+  version: 1.0.0
+  identify:
+    winget: [RARLab.WinRAR]
+    name: '^WinRAR'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'WinRAR'
+  registry: ['Software/WinRAR']
+  limits:
+    - 'The licence file is copied if it is in the settings folder.'
+
+- schema: 1
+  id: core.qbittorrent
+  name: qBittorrent
+  version: 1.0.0
+  identify:
+    winget: [qBittorrent.qBittorrent]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'qBittorrent'
+      include: ['*.ini', '*.conf', 'rss/**', 'categories.json']
+    - role: data
+      root: known_folder:local_app_data
+      path: 'qBittorrent/BT_backup'
+  closes: [qbittorrent.exe]
+
+- schema: 1
+  id: core.filezilla
+  name: FileZilla Client
+  version: 1.0.0
+  identify:
+    name: '^FileZilla'
+  install:
+    source: none
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'FileZilla'
+      include: ['filezilla.xml', 'filters.xml', 'layout.xml']
+    - role: secrets
+      root: known_folder:roaming_app_data
+      path: 'FileZilla'
+      include: ['sitemanager.xml', 'recentservers.xml']
+      secret: true
+  closes: [filezilla.exe]
+
+- schema: 1
+  id: core.putty
+  name: PuTTY
+  version: 1.0.0
+  identify:
+    winget: [PuTTY.PuTTY]
+    name: '^PuTTY'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  registry: ['Software/SimonTatham/PuTTY']
+  limits:
+    - 'Private key files are separate files. Check that they are in the backup.'
+
+- schema: 1
+  id: core.winscp
+  name: WinSCP
+  version: 1.0.0
+  identify:
+    winget: [WinSCP.WinSCP]
+    name: '^WinSCP'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  limits:
+    - 'Saved sites are not copied, because WinSCP keeps their passwords in a form anyone can undo. Export them inside WinSCP.'
+
+- schema: 1
+  id: core.keepassxc
+  name: KeePassXC
+  version: 1.0.0
+  identify:
+    winget: [KeePassXCTeam.KeePassXC]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'KeePassXC'
+      include: ['keepassxc.ini']
+  closes: [keepassxc.exe]
+  limits:
+    - 'Your password database is an ordinary file and is listed on its own.'
+
+- schema: 1
+  id: core.keepass
+  name: KeePass
+  version: 1.0.0
+  identify:
+    winget: [DominikReichl.KeePass]
+    name: '^KeePass Password'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'KeePass'
+      include: ['KeePass.config.xml']
+  limits:
+    - 'Your password database is an ordinary file and is listed on its own.'
+
+- schema: 1
+  id: core.bitwarden
+  name: Bitwarden
+  version: 1.0.0
+  identify:
+    winget: [Bitwarden.Bitwarden]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'Your vault is online. You will need your master password and second step.'
+
+- schema: 1
+  id: core.1password
+  name: 1Password
+  version: 1.0.0
+  identify:
+    winget: [AgileBits.1Password]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'You will need your Secret Key and account password.'
+
+- schema: 1
+  id: core.thunderbird
+  name: Mozilla Thunderbird
+  version: 1.0.0
+  identify:
+    winget: [Mozilla.Thunderbird]
+    name: '^Mozilla Thunderbird'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: data
+      root: known_folder:roaming_app_data
+      path: 'Thunderbird'
+      exclude: ['**/ImapMail/**', '**/cache2/**', 'Crash Reports/**', 'Pending Pings/**']
+  closes: [thunderbird.exe]
+  limits:
+    - 'Mail kept on a server is downloaded again.'
+
+- schema: 1
+  id: core.discord
+  name: Discord
+  version: 1.0.0
+  identify:
+    winget: [Discord.Discord]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'You will need to sign in again. Its login is locked to this PC.'
+
+- schema: 1
+  id: core.slack
+  name: Slack
+  version: 1.0.0
+  identify:
+    winget: [SlackTechnologies.Slack]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'You will need to sign in again.'
+
+- schema: 1
+  id: core.teams
+  name: Microsoft Teams
+  version: 1.0.0
+  identify:
+    winget: [Microsoft.Teams]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'You will need to sign in again.'
+
+- schema: 1
+  id: core.zoom
+  name: Zoom Workplace
+  version: 1.0.0
+  identify:
+    winget: [Zoom.Zoom]
+    name: '^Zoom'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'You will need to sign in again.'
+
+- schema: 1
+  id: core.telegram
+  name: Telegram Desktop
+  version: 1.0.0
+  identify:
+    winget: [Telegram.TelegramDesktop]
+    name: '^Telegram'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'You will need to sign in again. Secret chats stay on the device they were made on.'
+
+- schema: 1
+  id: core.signal
+  name: Signal
+  version: 1.0.0
+  identify:
+    winget: [OpenWhisperSystems.Signal]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'Signal encrypts its messages for this PC only. Link this PC again from your phone.'
+
+- schema: 1
+  id: core.whatsapp
+  name: WhatsApp
+  version: 1.0.0
+  identify:
+    name: '^WhatsApp'
+  install:
+    source: none
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'Link this PC again from your phone.'
+
+- schema: 1
+  id: core.spotify
+  name: Spotify
+  version: 1.0.0
+  identify:
+    winget: [Spotify.Spotify]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'You will need to sign in again.'
+
+- schema: 1
+  id: core.steam
+  name: Steam
+  version: 1.0.0
+  identify:
+    winget: [Valve.Steam]
+  install:
+    source: winget
+    version_policy: latest
+    destination: any
+  signs_in: true
+  limits:
+    - 'You will need to sign in again. Point Steam at your old library folder to keep the downloaded games.'
+
+- schema: 1
+  id: core.epic
+  name: Epic Games Launcher
+  version: 1.0.0
+  identify:
+    winget: [EpicGames.EpicGamesLauncher]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:local_app_data
+      path: 'EpicGamesLauncher/Saved/Config/Windows'
+      include: ['GameUserSettings.ini']
+  signs_in: true
+  limits:
+    - 'You will need to sign in again.'
+
+- schema: 1
+  id: core.gog
+  name: GOG GALAXY
+  version: 1.0.0
+  identify:
+    winget: [GOG.Galaxy]
+    name: '^GOG GALAXY'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'You will need to sign in again.'
+
+- schema: 1
+  id: core.docker
+  name: Docker Desktop
+  version: 1.0.0
+  identify:
+    winget: [Docker.DockerDesktop]
+    name: '^Docker Desktop'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Docker'
+      include: ['settings-store.json', 'settings.json']
+  limits:
+    - 'Images and volumes are saved only when you select them. Licence terms apply to larger companies.'
+
+- schema: 1
+  id: core.postman
+  name: Postman
+  version: 1.0.0
+  identify:
+    winget: [Postman.Postman]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'Collections live in your Postman account. Export any that you keep only on this PC.'
+
+- schema: 1
+  id: core.insomnia
+  name: Insomnia
+  version: 1.0.0
+  identify:
+    winget: [Insomnia.Insomnia]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: data
+      root: known_folder:roaming_app_data
+      path: 'Insomnia'
+      exclude: ['Cache/**', 'Code Cache/**', 'GPUCache/**', 'logs/**']
+  closes: [insomnia.exe]
+
+- schema: 1
+  id: core.dbeaver
+  name: DBeaver
+  version: 1.0.0
+  identify:
+    winget: [DBeaver.DBeaver.Community]
+    name: '^DBeaver'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'DBeaverData/workspace6/General'
+      include: ['.dbeaver/data-sources.json', 'Scripts/**', 'Bookmarks/**']
+    - role: secrets
+      root: known_folder:roaming_app_data
+      path: 'DBeaverData/workspace6/General/.dbeaver'
+      include: ['credentials-config.json']
+      secret: true
+  closes: [dbeaver.exe]
+
+- schema: 1
+  id: core.terminal
+  name: Windows Terminal
+  version: 1.0.0
+  identify:
+    winget: [Microsoft.WindowsTerminal]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:local_app_data
+      path: 'Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState'
+      include: ['settings.json', 'state.json']
+    - role: config
+      root: known_folder:local_app_data
+      path: 'Microsoft/Windows Terminal'
+      include: ['settings.json']
+  limits:
+    - 'Custom fonts have to be installed too.'
+
+- schema: 1
+  id: core.powershell
+  name: PowerShell 7
+  version: 1.0.0
+  identify:
+    winget: [Microsoft.PowerShell]
+    name: '^PowerShell 7'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: scripts
+      root: known_folder:documents
+      path: 'PowerShell'
+      include: ['*.ps1', 'Scripts/**', 'powershell.config.json']
+    - role: scripts
+      root: known_folder:documents
+      path: 'WindowsPowerShell'
+      include: ['*.ps1', 'Scripts/**']
+  verify:
+    - executable: pwsh
+      args: ['--version']
+  limits:
+    - 'Profiles are programs. They are shown to you before they are put back.'
+
+- schema: 1
+  id: core.git
+  name: Git
+  version: 1.0.0
+  identify:
+    winget: [Git.Git]
+    name: '^Git$'
+  install:
+    source: winget
+    version_policy: latest
+    destination: any
+  capture:
+    - role: config
+      root: known_folder:profile
+      path: ''
+      include: ['.gitconfig', '.gitignore_global', '.gitattributes_global', '.gitmessage']
+    - role: config
+      root: known_folder:profile
+      path: '.config/git'
+      exclude: ['credentials']
+  verify:
+    - executable: git
+      args: ['--version']
+  limits:
+    - 'Sign in to your Git host again.'
+
+- schema: 1
+  id: core.github-cli
+  name: GitHub CLI
+  version: 1.0.0
+  identify:
+    winget: [GitHub.cli]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'GitHub CLI'
+      include: ['config.yml']
+      exclude: ['hosts.yml']
+  verify:
+    - executable: gh
+      args: ['--version']
+  signs_in: true
+  limits:
+    - 'Sign in again with gh auth login.'
+
+- schema: 1
+  id: core.github-desktop
+  name: GitHub Desktop
+  version: 1.0.0
+  identify:
+    winget: [GitHub.GitHubDesktop]
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  limits:
+    - 'You will need to sign in again.'
+
+- schema: 1
+  id: core.microsoft-365
+  name: Microsoft 365
+  version: 1.0.0
+  identify:
+    winget: [Microsoft.Office]
+    name: '^(Microsoft 365|Microsoft Office|Aplicaciones de Microsoft 365)'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Microsoft/Templates'
+      include: ['*.dotm', '*.dotx', '*.xltx', '*.potx']
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Microsoft/UProof'
+      include: ['*.dic']
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Microsoft/Signatures'
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'Microsoft/Excel/XLSTART'
+  closes: [winword.exe, excel.exe, outlook.exe]
+  signs_in: true
+  licence: true
+  limits:
+    - 'You will need to sign in again to activate it.'
+
+- schema: 1
+  id: core.libreoffice
+  name: LibreOffice
+  version: 1.0.0
+  identify:
+    winget: [TheDocumentFoundation.LibreOffice]
+    name: '^LibreOffice'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  capture:
+    - role: config
+      root: known_folder:roaming_app_data
+      path: 'LibreOffice/4/user'
+      exclude: ['cache/**', 'temp/**']
+  closes: [soffice.bin]
+
+- schema: 1
+  id: core.ollama
+  name: Ollama
+  version: 1.0.0
+  identify:
+    winget: [Ollama.Ollama]
+    name: '^Ollama'
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  verify:
+    - executable: ollama
+      args: ['--version']
+  limits:
+    - 'Models are downloaded again from the saved list, unless you select their folder.'
+
+- schema: 1
+  id: core.adobe-cc
+  name: Adobe Creative Cloud
+  version: 1.0.0
+  identify:
+    winget: [Adobe.CreativeCloud]
+    name: '^Adobe '
+  install:
+    source: winget
+    version_policy: latest
+    destination: unknown
+  signs_in: true
+  licence: true
+  limits:
+    - 'You will need to sign in again. Sign out here first to free the activation.'

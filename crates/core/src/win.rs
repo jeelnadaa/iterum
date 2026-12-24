@@ -882,6 +882,17 @@ pub fn signer(p: &Path) -> Result<Option<String>> {
     }
 }
 
+/// Whether virtual machines can run: switched on in the PC's setup, or already in use by Windows.
+pub fn virtualization() -> bool {
+    // While Hyper-V runs, Windows itself is a guest and no longer sees the switch. The processor
+    // then says that a hypervisor is there (CPUID leaf 1, ECX bit 31).
+    #[cfg(target_arch = "x86_64")]
+    let guest = std::arch::x86_64::__cpuid(1).ecx & (1 << 31) != 0;
+    #[cfg(not(target_arch = "x86_64"))]
+    let guest = false;
+    guest || unsafe { IsProcessorFeaturePresent(PF_VIRT_FIRMWARE_ENABLED).as_bool() }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Shortcut {
     pub target: String,

@@ -1,0 +1,137 @@
+# Developer tools Iterum can recognise. Being listed here does not mean a tool can be restored:
+#   full    captured, reinstalled, configured and checked by its own adapter
+#   basic   reinstalled from a known source, with settings copied where understood
+#   listed  recorded so it is not forgotten, and reinstalled by the person
+#
+# commands   programs on PATH that belong to it
+# ask        arguments that print the version
+# folders    usual places below the drive roots, the profile or Program Files, `*` allowed
+# winget     package, where {1} is the major version and {2} is major.minor
+# line       how many parts of the version have to stay the same to be compatible
+
+# Languages and runtimes
+- { id: python, name: Python, family: Languages, commands: [python, py], ask: [--version], winget: "Python.Python.{2}", line: 2, support: full }
+- { id: java, name: Java, family: Languages, commands: [java, javac], ask: [-version], winget: "EclipseAdoptium.Temurin.{1}.JDK", line: 1, vars: [JAVA_HOME, JDK_HOME, JRE_HOME], support: full }
+- { id: kotlin, name: Kotlin, family: Languages, commands: [kotlinc, kotlin], ask: [-version], line: 2, vars: [KOTLIN_HOME], support: listed }
+- { id: rust, name: Rust, family: Languages, commands: [rustc, cargo, rustup], ask: [--version], winget: Rustlang.Rustup, line: 2, vars: [CARGO_HOME, RUSTUP_HOME], support: full }
+- { id: go, name: Go, family: Languages, commands: [go], ask: [version], winget: GoLang.Go, line: 2, vars: [GOROOT, GOPATH, GOBIN], support: full }
+- { id: node, name: Node.js, family: Languages, commands: [node], ask: [--version], winget: "OpenJS.NodeJS.{1}", line: 1, support: full }
+- { id: deno, name: Deno, family: Languages, commands: [deno], ask: [--version], winget: DenoLand.Deno, line: 1, vars: [DENO_INSTALL, DENO_DIR], support: basic }
+- { id: bun, name: Bun, family: Languages, commands: [bun], ask: [--version], winget: Oven-sh.Bun, line: 1, vars: [BUN_INSTALL], support: basic }
+- { id: dotnet, name: .NET SDK, family: Languages, commands: [dotnet], ask: [--version], winget: "Microsoft.DotNet.SDK.{1}", line: 1, vars: [DOTNET_ROOT], support: full }
+- { id: ruby, name: Ruby, family: Languages, commands: [ruby], ask: [--version], winget: "RubyInstallerTeam.RubyWithDevKit.{2}", line: 2, folders: ['Ruby*'], support: basic }
+- { id: php, name: PHP, family: Languages, commands: [php], ask: [--version], winget: "PHP.PHP.{2}", line: 2, support: basic }
+- { id: perl, name: Perl, family: Languages, commands: [perl], ask: [-v], winget: StrawberryPerl.StrawberryPerl, line: 1, folders: [Strawberry], support: basic }
+- { id: r, name: R, family: Languages, commands: [Rscript], ask: [--version], winget: RProject.R, line: 2, folders: ['Program Files/R/R-*'], support: basic }
+- { id: julia, name: Julia, family: Languages, commands: [julia, juliaup], ask: [--version], winget: Julialang.Juliaup, line: 2, support: basic }
+- { id: lua, name: Lua, family: Languages, commands: [lua, luajit], ask: [-v], winget: DEVCOM.Lua, line: 2, support: basic }
+- { id: haskell, name: Haskell, family: Languages, commands: [ghc, ghcup, stack], ask: [--version], line: 2, folders: [ghcup], vars: [GHCUP_INSTALL_BASE_PREFIX], support: listed }
+- { id: erlang, name: Erlang, family: Languages, commands: [erl, escript], winget: Erlang.ErlangOTP, line: 1, folders: ['Program Files/Erlang OTP'], support: basic }
+- { id: elixir, name: Elixir, family: Languages, commands: [elixir], ask: [--version], winget: Elixir.Elixir, line: 2, support: basic }
+- { id: zig, name: Zig, family: Languages, commands: [zig], ask: [version], winget: zig.zig, line: 2, support: basic }
+- { id: nim, name: Nim, family: Languages, commands: [nim], ask: [--version], winget: nim.nim, line: 1, support: basic }
+- { id: dart, name: Dart, family: Languages, commands: [dart], ask: [--version], winget: Google.DartSDK, line: 1, support: basic }
+- { id: flutter, name: Flutter, family: Languages, commands: [flutter], line: 1, folders: [flutter, src/flutter, dev/flutter], vars: [FLUTTER_ROOT, PUB_CACHE], support: listed }
+
+# Compilers and toolchains
+- { id: windows-sdk, name: Windows SDK, family: Compilers, winget: "Microsoft.WindowsSDK.{3}", line: 3, folders: ['Program Files (x86)/Windows Kits/10'], support: basic }
+- { id: llvm, name: LLVM and Clang, family: Compilers, commands: [clang, clang-cl, lld-link], ask: [--version], winget: LLVM.LLVM, line: 1, folders: ['Program Files/LLVM'], support: basic }
+- { id: mingw, name: MinGW-w64, family: Compilers, commands: [gcc, g++, mingw32-make], ask: [--version], line: 1, folders: [mingw64, mingw32, MinGW], support: listed }
+- { id: msys2, name: MSYS2, family: Compilers, commands: [msys2_shell], winget: MSYS2.MSYS2, line: 0, folders: [msys64], support: basic }
+- { id: cygwin, name: Cygwin, family: Compilers, winget: Cygwin.Cygwin, line: 0, folders: [cygwin64, cygwin], support: basic }
+- { id: nasm, name: NASM, family: Compilers, commands: [nasm], ask: [-v], winget: NASM.NASM, line: 2, support: basic }
+- { id: cuda, name: CUDA, family: Compilers, commands: [nvcc], ask: [--version], winget: Nvidia.CUDA, line: 2, folders: ['Program Files/NVIDIA GPU Computing Toolkit/CUDA/v*'], vars: [CUDA_PATH], needs_hardware: nvidia, support: basic }
+- { id: arm-gnu, name: Arm GNU Toolchain, family: Compilers, commands: [arm-none-eabi-gcc], ask: [--version], winget: Arm.GnuArmEmbeddedToolchain, line: 1, support: basic }
+
+# Build tools
+- { id: cmake, name: CMake, family: Build tools, commands: [cmake], ask: [--version], winget: Kitware.CMake, line: 1, support: basic }
+- { id: ninja, name: Ninja, family: Build tools, commands: [ninja], ask: [--version], winget: Ninja-build.Ninja, line: 1, support: basic }
+- { id: make, name: Make, family: Build tools, commands: [make, nmake], ask: [--version], winget: ezwinports.make, line: 1, support: basic }
+- { id: meson, name: Meson, family: Build tools, commands: [meson], ask: [--version], winget: mesonbuild.meson, line: 1, support: basic }
+- { id: bazel, name: Bazel, family: Build tools, commands: [bazel, bazelisk], winget: Bazel.Bazelisk, line: 0, support: basic }
+- { id: gradle, name: Gradle, family: Build tools, commands: [gradle], ask: [--version], line: 1, folders: ['Gradle/gradle-*', 'gradle-*'], vars: [GRADLE_HOME, GRADLE_USER_HOME], support: listed }
+- { id: maven, name: Maven, family: Build tools, commands: [mvn], ask: [--version], line: 2, folders: ['apache-maven-*', 'Program Files/Apache/maven*', 'Program Files/apache-maven-*'], vars: [MAVEN_HOME, M2_HOME], support: listed }
+- { id: ant, name: Ant, family: Build tools, commands: [ant], ask: [-version], line: 1, folders: ['apache-ant-*'], vars: [ANT_HOME], support: listed }
+- { id: just, name: just, family: Build tools, commands: [just], ask: [--version], winget: Casey.Just, line: 1, support: basic }
+
+# Version managers
+- { id: uv, name: uv, family: Version managers, commands: [uv, uvx], ask: [--version], winget: astral-sh.uv, line: 0, support: full }
+- { id: pyenv, name: pyenv-win, family: Version managers, commands: [pyenv], line: 0, vars: [PYENV, PYENV_ROOT, PYENV_HOME], support: listed }
+- { id: conda, name: Conda, family: Version managers, commands: [conda, mamba], ask: [--version], winget: Anaconda.Miniconda3, line: 0, folders: ['~/miniconda3', '~/anaconda3', 'ProgramData/miniconda3', 'ProgramData/anaconda3', miniconda3, anaconda3], support: full }
+- { id: nvm, name: nvm for Windows, family: Version managers, commands: [nvm], ask: [version], winget: CoreyButler.NVMforWindows, line: 0, vars: [NVM_HOME, NVM_SYMLINK], support: basic }
+- { id: fnm, name: fnm, family: Version managers, commands: [fnm], ask: [--version], winget: Schniz.fnm, line: 0, vars: [FNM_DIR], support: full }
+- { id: volta, name: Volta, family: Version managers, commands: [volta], ask: [--version], winget: Volta.Volta, line: 0, vars: [VOLTA_HOME], support: basic }
+- { id: mise, name: mise, family: Version managers, commands: [mise], ask: [--version], winget: jdx.mise, line: 0, vars: [MISE_DATA_DIR], support: basic }
+
+# Package tools
+- { id: pipx, name: pipx, family: Package tools, commands: [pipx], ask: [--version], line: 1, vars: [PIPX_HOME, PIPX_BIN_DIR], support: full }
+- { id: poetry, name: Poetry, family: Package tools, commands: [poetry], ask: [--version], line: 1, support: listed }
+- { id: pnpm, name: pnpm, family: Package tools, commands: [pnpm], ask: [--version], winget: pnpm.pnpm, line: 1, vars: [PNPM_HOME], support: basic }
+- { id: yarn, name: Yarn, family: Package tools, commands: [yarn, yarnpkg], ask: [--version], winget: Yarn.Yarn, line: 1, support: basic }
+- { id: nuget, name: NuGet, family: Package tools, commands: [nuget], winget: Microsoft.NuGet, line: 1, support: basic }
+- { id: vcpkg, name: vcpkg, family: Package tools, commands: [vcpkg], ask: [version], line: 0, folders: [vcpkg, src/vcpkg, dev/vcpkg], vars: [VCPKG_ROOT], support: listed }
+- { id: conan, name: Conan, family: Package tools, commands: [conan], ask: [--version], winget: JFrog.Conan, line: 1, support: basic }
+- { id: composer, name: Composer, family: Package tools, commands: [composer], ask: [--version], line: 1, support: listed }
+
+# Source control
+- { id: git, name: Git, family: Source control, commands: [git], ask: [--version], winget: Git.Git, line: 1, support: full, recipe: core.git }
+- { id: git-lfs, name: Git LFS, family: Source control, commands: [git-lfs], ask: [--version], winget: GitHub.GitLFS, line: 1, support: basic }
+- { id: gh, name: GitHub CLI, family: Source control, commands: [gh], ask: [--version], winget: GitHub.cli, line: 1, support: basic, recipe: core.github-cli }
+- { id: hg, name: Mercurial, family: Source control, commands: [hg], ask: [--version], winget: Mercurial.Mercurial, line: 1, support: basic }
+- { id: svn, name: Subversion, family: Source control, commands: [svn], ask: [--version], winget: Slik.Subversion, line: 1, support: basic }
+
+# Containers and virtual machines
+- { id: docker, name: Docker, family: Containers, commands: [docker, docker-compose], ask: [--version], winget: Docker.DockerDesktop, line: 0, support: basic, recipe: core.docker }
+- { id: podman, name: Podman, family: Containers, commands: [podman], ask: [--version], winget: RedHat.Podman, line: 1, support: basic }
+- { id: virtualbox, name: VirtualBox, family: Containers, commands: [VBoxManage], ask: [--version], winget: Oracle.VirtualBox, line: 1, folders: ['Program Files/Oracle/VirtualBox'], support: basic }
+- { id: vmware, name: VMware Workstation, family: Containers, commands: [vmrun], line: 1, folders: ['Program Files (x86)/VMware/VMware Workstation', 'Program Files/VMware/VMware Workstation'], support: listed }
+
+# Cloud and infrastructure
+- { id: aws, name: AWS CLI, family: Cloud, commands: [aws], ask: [--version], winget: Amazon.AWSCLI, line: 1, support: basic }
+- { id: azure, name: Azure CLI, family: Cloud, commands: [az], winget: Microsoft.AzureCLI, line: 1, support: basic }
+- { id: gcloud, name: Google Cloud CLI, family: Cloud, commands: [gcloud], winget: Google.CloudSDK, line: 0, support: basic }
+- { id: kubectl, name: kubectl, family: Cloud, commands: [kubectl], ask: [version, --client], winget: Kubernetes.kubectl, line: 2, support: basic }
+- { id: helm, name: Helm, family: Cloud, commands: [helm], ask: [version, --short], winget: Helm.Helm, line: 1, support: basic }
+- { id: terraform, name: Terraform, family: Cloud, commands: [terraform], ask: [--version], winget: Hashicorp.Terraform, line: 2, support: basic }
+- { id: tofu, name: OpenTofu, family: Cloud, commands: [tofu], ask: [--version], winget: OpenTofu.Tofu, line: 2, support: basic }
+
+# Databases
+- { id: postgresql, name: PostgreSQL, family: Databases, commands: [psql, pg_dump], ask: [--version], winget: "PostgreSQL.PostgreSQL.{1}", line: 1, folders: ['Program Files/PostgreSQL/*'], support: basic, database: true }
+- { id: mysql, name: MySQL, family: Databases, commands: [mysql, mysqld], ask: [--version], winget: Oracle.MySQL, line: 2, folders: ['Program Files/MySQL/MySQL Server *'], support: basic, database: true }
+- { id: mariadb, name: MariaDB, family: Databases, commands: [mariadb], ask: [--version], winget: MariaDB.Server, line: 2, folders: ['Program Files/MariaDB *'], support: basic, database: true }
+- { id: sql-server, name: SQL Server, family: Databases, commands: [sqlcmd, sqllocaldb], line: 1, folders: ['Program Files/Microsoft SQL Server/MSSQL*'], support: listed, database: true }
+- { id: mongodb, name: MongoDB, family: Databases, commands: [mongod], ask: [--version], winget: MongoDB.Server, line: 1, folders: ['Program Files/MongoDB/Server/*'], support: basic, database: true }
+- { id: redis, name: Redis, family: Databases, commands: [redis-server, redis-cli], ask: [--version], winget: Redis.Redis, line: 1, support: basic, database: true }
+- { id: sqlite, name: SQLite tools, family: Databases, commands: [sqlite3], ask: [--version], winget: SQLite.SQLite, line: 1, support: basic }
+
+# Mobile, embedded and games
+- { id: android, name: Android SDK, family: Mobile and embedded, commands: [adb, fastboot, sdkmanager], ask: [--version], winget: Google.AndroidStudio, line: 0, folders: ['~/AppData/Local/Android/Sdk', '~/Android/Sdk', 'Android/Sdk'], vars: [ANDROID_HOME, ANDROID_SDK_ROOT, ANDROID_NDK_HOME], support: full }
+- { id: arduino, name: Arduino CLI, family: Mobile and embedded, commands: [arduino-cli], ask: [version], winget: ArduinoSA.CLI, line: 1, support: basic }
+- { id: platformio, name: PlatformIO, family: Mobile and embedded, commands: [pio, platformio], ask: [--version], line: 0, folders: ['~/.platformio'], support: listed }
+- { id: esp-idf, name: ESP-IDF, family: Mobile and embedded, commands: [idf.py], line: 2, folders: [Espressif, 'esp/esp-idf', '~/esp/esp-idf'], vars: [IDF_PATH, IDF_TOOLS_PATH], support: listed }
+- { id: unity, name: Unity, family: Mobile and embedded, winget: "Unity.Unity.{1}", line: 1, folders: ['Program Files/Unity/Hub/Editor/*'], support: basic }
+- { id: unreal, name: Unreal Engine, family: Mobile and embedded, line: 2, folders: ['Program Files/Epic Games/UE_*', 'Epic Games/UE_*'], support: listed }
+- { id: godot, name: Godot, family: Mobile and embedded, commands: [godot], ask: [--version], winget: GodotEngine.GodotEngine, line: 1, support: basic }
+
+# Local AI
+- { id: ollama, name: Ollama, family: Local AI, commands: [ollama], ask: [--version], winget: Ollama.Ollama, line: 0, vars: [OLLAMA_MODELS], support: full, recipe: core.ollama }
+- { id: lm-studio, name: LM Studio, family: Local AI, commands: [lms], winget: ElementLabs.LMStudio, line: 0, folders: ['~/.lmstudio'], support: basic }
+- { id: comfyui, name: ComfyUI, family: Local AI, line: 0, folders: [ComfyUI, ComfyUI_windows_portable, '~/ComfyUI', 'AI/ComfyUI'], support: listed }
+
+# API, debugging and everyday helpers
+- { id: wireshark, name: Wireshark, family: Debugging, commands: [tshark], winget: WiresharkFoundation.Wireshark, line: 1, folders: ['Program Files/Wireshark'], support: basic }
+- { id: windbg, name: WinDbg, family: Debugging, commands: [WinDbgX], winget: Microsoft.WinDbg, line: 0, support: basic }
+- { id: ffmpeg, name: FFmpeg, family: Helpers, commands: [ffmpeg, ffprobe], ask: [-version], winget: Gyan.FFmpeg, line: 1, support: basic }
+- { id: imagemagick, name: ImageMagick, family: Helpers, commands: [magick], ask: [--version], winget: ImageMagick.ImageMagick, line: 1, support: basic }
+- { id: pandoc, name: Pandoc, family: Helpers, commands: [pandoc], ask: [--version], winget: JohnMacFarlane.Pandoc, line: 1, support: basic }
+- { id: ripgrep, name: ripgrep, family: Helpers, commands: [rg], ask: [--version], winget: BurntSushi.ripgrep.MSVC, line: 1, support: basic }
+- { id: fd, name: fd, family: Helpers, commands: [fd], ask: [--version], winget: sharkdp.fd, line: 1, support: basic }
+- { id: bat, name: bat, family: Helpers, commands: [bat], ask: [--version], winget: sharkdp.bat, line: 1, support: basic }
+- { id: fzf, name: fzf, family: Helpers, commands: [fzf], ask: [--version], winget: junegunn.fzf, line: 1, support: basic }
+- { id: jq, name: jq, family: Helpers, commands: [jq], ask: [--version], winget: jqlang.jq, line: 1, support: basic }
+- { id: yt-dlp, name: yt-dlp, family: Helpers, commands: [yt-dlp], ask: [--version], winget: yt-dlp.yt-dlp, line: 0, support: basic }
+- { id: starship, name: Starship, family: Helpers, commands: [starship], ask: [--version], winget: Starship.Starship, line: 1, support: basic }
+- { id: oh-my-posh, name: Oh My Posh, family: Helpers, commands: [oh-my-posh], ask: [version], winget: JanDeDobbeleer.OhMyPosh, line: 0, vars: [POSH_THEMES_PATH], support: basic }
+- { id: ruff, name: Ruff, family: Helpers, commands: [ruff], ask: [--version], winget: astral-sh.ruff, line: 0, support: basic }
+- { id: shellcheck, name: ShellCheck, family: Helpers, commands: [shellcheck], ask: [--version], winget: koalaman.shellcheck, line: 1, support: basic }
+- { id: claude-code, name: Claude Code, family: Helpers, commands: [claude], ask: [--version], winget: Anthropic.ClaudeCode, line: 0, support: basic }
