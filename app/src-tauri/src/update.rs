@@ -82,6 +82,11 @@ fn newest(channel: &str) -> Result<Option<(Value, bool)>> {
     if let Some(p) = std::env::var_os("ITERUM_UPDATES") {
         return Ok(Some((serde_json::from_slice(&std::fs::read(p)?)?, false)));
     }
+    // A copy built by hand, or one on a made-up PC, is there to be tested. It would replace itself with the
+    // public version, and install that for real.
+    if CURRENT == "0.0.0" || std::env::var_os("ITERUM_MACHINE").is_some() {
+        return Ok(None);
+    }
     let mut url = format!("{RELEASES}/latest/download/latest.json");
     let mut preview = false;
     if channel == "preview" {

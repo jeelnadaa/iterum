@@ -17,7 +17,7 @@ flowchart LR
 | [`crates/helper`](../crates/helper) | The few things that need an administrator. It starts when needed and ends with the job. |
 | [`crates/recover`](../crates/recover) | Opens a backup with nothing else installed, and only reads. |
 | [`crates/cli`](../crates/cli) | Iterum without a window. |
-| [`app`](../app) | The window, tray and updater, with Tauri. The look comes from [`design`](../design/DESIGN.md). |
+| [`app`](../app) | The window, tray and updater, with Tauri. When the browser part of Windows dies, `revive.rs` opens the window again; the engine is not in there and works on. The look comes from [`design`](../design/DESIGN.md). |
 
 ## Rules the code follows
 
