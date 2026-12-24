@@ -30,7 +30,7 @@ There has been no independent security review. Treat everything as experimental,
 | Window comes back when WebView2 dies | Implemented | A test ends the browser part during a backup. The window opens again and the backup finishes. |
 | English only | In progress | Other languages are planned; the texts are not yet in separate files. |
 | Installers and releases | **Verified** | GitHub installs, clicks through and removes both installers on a clean Windows before it publishes them. |
-| Automatic updates | Implemented | Copies built by hand (version 0.0.0) never update themselves. From 0.1.1 on, each release is only published after the one before it has updated itself to it on a clean Windows. |
+| Automatic updates | **Verified** | 0.1.0 updated itself to 0.1.1 on a clean Windows and refused a changed installer. Every release has to pass this before it is published. Copies built by hand (version 0.0.0) never update themselves. |
 
 ## Phase 2: Apps and developer tools
 
