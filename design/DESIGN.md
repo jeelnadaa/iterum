@@ -1,6 +1,6 @@
 # DESIGN.md: Iterum
 
-> **Draft**, 24 December 2026. Not approved yet. Once it is, this file is the source of truth for how Iterum looks, moves, sounds and speaks.
+> **Approved** on 24 December 2026. This file is the source of truth for how Iterum looks, moves, sounds and speaks. The Minimal look (section 6) was asked for with the approval and came after it.
 > What the app does is in [SPEC.md](../SPEC.md). Where the two disagree, the spec wins.
 > Made with [DENT](https://github.com/jeelnadaa/DENT).
 
@@ -101,7 +101,40 @@ In [scenes.ts](src/bed/scenes.ts). Each reads the same data as its panel.
 | vault | Notes & Vault | Fist and dial, or open hand and key |
 | picture, word | My PC, Updates | A pin picture, or short text such as a version |
 
-## 6. Motion
+## 6. Two looks: Full and Minimal
+
+![Four pages in the Minimal look](pictures/minimal.jpg)
+
+Minimal is for slower PCs. It is a second print of the same design and not a broken Full: same pages, words, colours, type and order, so nothing has to be learned again.
+
+| | Full | Minimal |
+|---|---|---|
+| Pictures | About 14,000 pins in 3D | The same shapes as printed dots. Bigger dots are shade, dots beside a shape are its shadow |
+| Ground | Pins across the window | One flat colour |
+| Page change | A wave | At once |
+| Controls | Stand up and go down | Flat, colour changes on hover |
+| Height as a measure | The block rises | The block fills up from the bottom |
+| Drawing | While something moves | Once per picture |
+| Graphics card | Needed | Not used |
+
+**Settings, Look and feel, Look** has three choices, also shown on first run:
+
+- **Automatic** (default). Minimal when the PC has 4 GB of memory or less, 2 processor cores or fewer, or no graphics card for 3D. Otherwise Full. If Full stays under about 30 frames a second with everything turned down, Iterum changes to Minimal, says so with **Undo**, and remembers it. The setting always says which look was picked and why.
+- **Full.** Never changes by itself. If 3D cannot start, the page says so and shows Minimal.
+- **Minimal.** The 3D code is not even loaded.
+
+Rules for new work: a scene in [scenes.ts](src/bed/scenes.ts) serves both looks. If it uses height to say something, it must say it another way when `flat` is set. Nothing in Minimal moves, blurs or casts a soft shadow, except the icon that shows work in progress.
+
+Measured on the built version, seven page changes at 1366 by 768:
+
+| | Full | Minimal |
+|---|---|---|
+| Work for each page change | About 1,400 ms spread over the animation | About 60 ms |
+| Script memory | 14 MB | 9 MB |
+| Download | 428 KB | 292 KB |
+| Work while idle | None | None |
+
+## 7. Motion
 
 | Token | Value | For |
 |---|---|---|
@@ -119,15 +152,15 @@ In [scenes.ts](src/bed/scenes.ts). Each reads the same data as its panel.
 
 SPEC 22.5 asks for short, useful animation. Waves never delay the work: focus moves to the new heading and keys work while they run.
 
-## 7. Sound
+## 8. Sound
 
 Off until switched on. Made in code, no recordings ([sound.ts](src/bed/sound.ts)): a tick on hover, a low knock on press, a rustle of pins for page changes, three rising notes when something is done, two falling ones when it is wrong. Sound never carries information alone.
 
-## 8. Voice
+## 9. Voice
 
 Plain, dry, short. Titles say the state: "Three things need you." "It's shut." "Again." Labels come from the spec, word for word. Say what is lost if a step is skipped. No exclamation marks, no blame, no promise the app cannot keep.
 
-## 9. Screens
+## 10. Screens
 
 | Section | Pages |
 |---|---|
@@ -143,18 +176,18 @@ Plain, dry, short. Titles say the state: "Three things need you." "It's shut." "
 
 `Ctrl K` finds anything. `Alt 1` to `Alt 8` open the sections. **Preview** in the bar is not part of the app: it jumps between states that are hard to reach.
 
-## 10. Accessibility
+## 11. Accessibility
 
 - Target WCAG 2.2 AA. Everything works with the keyboard, focus is a 3 px ring, and it moves to the heading on a page change.
 - The canvas is hidden from screen readers and ignores the pointer. Everything it shows is also written in the panel.
-- Without WebGL the pins become a flat dot pattern and the app still works. In Windows contrast themes the canvas is removed.
+- Without WebGL the Minimal look takes over. In Windows contrast themes the pictures are removed.
 - Native `<dialog>`, `<select>`, `<details>` and form controls, styled.
 
-## 11. Performance
+## 12. Performance
 
-Only visible pins are sent to the graphics card, shadows use plain boxes, and nothing is drawn when nothing moves. If frames get slow the bed lowers its resolution in two steps. Measured in a headless browser on Intel UHD graphics at 1440 by 900: about 14 ms a frame while moving. Not measured on other hardware or inside WebView2.
+The Full look: only visible pins are sent to the graphics card, shadows use plain boxes, and nothing is drawn when nothing moves. If frames get slow the bed lowers its resolution in two steps, then changes to Minimal if the choice is Automatic. Measured in a headless browser on Intel UHD graphics at 1440 by 900: about 14 ms a frame while moving. Not measured on other hardware or inside WebView2.
 
-## 12. Licences
+## 13. Licences
 
 | Item | Version | Licence |
 |---|---|---|
@@ -165,7 +198,7 @@ Only visible pins are sent to the graphics card, shadows use plain boxes, and no
 
 No stock media and no generated images. The built page makes no requests to other sites.
 
-## 13. Run it
+## 14. Run it
 
 ```
 npm --prefix design install
@@ -173,15 +206,17 @@ npm --prefix design run dev     # http://127.0.0.1:4180
 npm --prefix design run build   # type check and build
 ```
 
-Code map: `src/bed` pins, scenes, colour, sound. `src/ui` controls and icons. `src/screens` pages. `src/data.ts` made-up data. `src/store.ts` state and paths.
+Code map: `src/bed` holds both looks (`bed.ts` chooses, `pins.ts` is Full, `print.ts` is Minimal), scenes, colour and sound. `src/ui` controls and icons. `src/screens` pages. `src/data.ts` made-up data. `src/store.ts` state and paths.
 
-## 14. Decisions
+## 15. Decisions
 
 | Decision | Why | From |
 |---|---|---|
 | Desktop only | Iterum is a Windows app | User |
 | Every page has its own light | You know where you are before you read | User |
 | Touchable sound, off at first | Fits the pins, never surprises | User |
+| A Minimal look for slow PCs | Iterum has to work on the PC people have | User |
+| Minimal prints the same scenes as dots | One set of pictures to maintain, and it still looks like Iterum | Agent |
 | Pins instead of a scene behind glass | The interface itself is the object | Agent |
 | A hand, no face | Doorman already has a character with eyes. A hand can count and hold | Agent |
 | Pins in front of the HTML | Panels get real shadows, text stays real text | Agent |
@@ -190,3 +225,4 @@ Code map: `src/bed` pins, scenes, colour, sound. `src/ui` controls and icons. `s
 ## Changelog
 
 - 24 December 2026: first draft.
+- 24 December 2026: approved. Added the Minimal look, the Look setting and the automatic choice. Large numbers no longer crowd each other.

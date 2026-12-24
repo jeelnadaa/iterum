@@ -193,7 +193,7 @@ th:last-child, td:last-child { padding-right: 0; } td.end { text-align: end; }
 .drop { border: 3px dashed var(--edge); border-radius: var(--r-l); padding: 22px; display: grid; place-items: center; gap: 8px; text-align: center; transition: background var(--quick), transform var(--move) var(--spring); position: relative; cursor: pointer; input { position: absolute; inset: 0; opacity: 0; cursor: pointer; } &:hover, &.over { background: var(--sunk); transform: scale(1.012); } &:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; } }
 
 /* numbers as headlines */
-.tally { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, max-content)); gap: 10px 34px; button, div { display: block; padding: 6px 0; } strong { display: block; font: 900 clamp(2.1rem, 3.4vw, 3.4rem)/0.95 var(--display); font-stretch: 74%; font-variation-settings: "CTRS" 58; transition: transform var(--move) var(--spring); transform-origin: 0 100%; } button:hover strong { transform: scaleY(1.12); } > * > span { display: block; max-width: 19ch; color: var(--ink2); font-size: var(--t-sm); } }
+.tally { display: flex; flex-wrap: wrap; gap: 10px 34px; > * { width: min-content; min-width: 118px; } button, div { display: block; padding: 6px 0; } strong { display: block; font: 900 clamp(2.1rem, 3.4vw, 3.4rem)/0.95 var(--display); font-stretch: 74%; font-variation-settings: "CTRS" 58; transition: transform var(--move) var(--spring); transform-origin: 0 100%; } button:hover strong { transform: scaleY(1.12); } > * > span { display: block; max-width: 19ch; color: var(--ink2); font-size: var(--t-sm); } }
 .tally button > span:last-child { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--edge); }
 
 /* the drive map */
@@ -244,7 +244,7 @@ dialog.palette { margin-top: 11vh; width: min(660px, calc(100vw - 60px)); .find-
 
 /* ---- motion ---- */
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-calm=true]) {
+  :root:not([data-calm=true], [data-look=minimal]) {
     .ch { animation: letter 620ms var(--spring) backwards; animation-delay: calc(60ms + var(--i) * 17ms); }
     .rise > :not(.tabs) { animation: rise 460ms var(--spring) backwards; }
     .rise > :nth-child(2) { animation-delay: 50ms; } .rise > :nth-child(3) { animation-delay: 95ms; } .rise > :nth-child(n + 4) { animation-delay: 135ms; }
@@ -267,10 +267,29 @@ dialog.palette { margin-top: 11vh; width: min(660px, calc(100vw - 60px)); .find-
 :root[data-calm=true] { --quick: 0s; --move: 0s; --slow: 0s; --press: 0s; .ch:hover, .btn:hover .ico rect, .rail .key:hover .ico rect { transform: none; } }
 @media (prefers-reduced-motion: reduce) { :root { --quick: 0s; --move: 0s; --slow: 0s; --press: 0s; } .ch:hover, .btn:hover .ico rect, .rail .key:hover .ico rect { transform: none; } }
 
-/* No graphics card, or high contrast: the interface stands on its own. */
-:root[data-flat] body { background: radial-gradient(circle at 50% 42%, var(--pin) 44%, transparent 47%) 0 0 / 12px 12px, var(--floor); }
+/* Hovering never moves anything in a look that stands still. */
+:root:is([data-calm=true], [data-look=minimal]) main :is(.row, .row > *, .tile, .drop, .tally strong, .crumb .ico, .seg span):hover, :root:is([data-calm=true], [data-look=minimal]) main :hover > :is(.tile, .ico, strong, span:not(.face)) { transform: none !important; }
+:root:is([data-calm=true], [data-look=minimal]) button.row:is(:hover, :active) { translate: none; }
+
+/* ---- Minimal: the same pages, printed flat. No WebGL, blur, shadows or movement. bed/print.ts draws the picture. ---- */
+.stage { position: relative; > canvas { position: absolute; inset: 0; width: 100%; height: 100%; } }
+:root[data-look=minimal] {
+  --quick: 70ms; --move: 0s; --slow: 0s; --press: 0s;
+  body { background: var(--pin); }
+  .ch:hover, .btn:hover .ico rect, .rail .key:hover .ico rect, .logo:hover .dot { transform: none; }
+  .mini:is(:hover, :active) { transform: none; }
+  .btn { --up: 0px; margin-top: 0; background: none; .face { transform: none; } &:hover .face { background: color-mix(in oklab, var(--sunk) 84%, var(--ink)); } &:active .face { transform: translateY(1px); } }
+  :is(.btn.main, .btn.hold):hover .face { background: color-mix(in oklab, var(--act) 82%, var(--ink)); }
+  .btn.bad:hover .face { background: color-mix(in oklab, var(--bad) 82%, var(--ink)); }
+  .btn[aria-disabled]:hover .face { background: none; }
+  .pick-card { box-shadow: none; transform: none; &:hover { background: color-mix(in oklab, var(--sunk) 88%, var(--ink)); } &:has(:checked) { background: var(--act); } }
+  dialog, .pop, .toast, ::picker(select) { box-shadow: 0 0 0 2px var(--ink); }
+}
+@media (prefers-reduced-motion: no-preference) { :root[data-look=minimal] .spin .ico { animation: turn 1s steps(8) infinite; } }
+
+/* High contrast: no pictures, only the interface. */
 @media (forced-colors: active) {
-  #bed { display: none; }
+  #bed, .stage > canvas { display: none; }
   .title { line-height: 1.25; } .stepper .on { text-decoration: underline 3px; text-underline-offset: 4px; }
   .btn .face, .key, .panel, .plate, .pick-card, dialog, .seg span { border: 1px solid; } .key[aria-current], :checked + span, .pick-card:has(:checked), .tabs [aria-selected=true]::after { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   input[type=checkbox]:checked::after, input[type=radio]:checked::after, .meter i.on, .track i { forced-color-adjust: none; background: Highlight; }

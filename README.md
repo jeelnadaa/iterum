@@ -7,7 +7,9 @@ A Windows app that backs up your PC, helps you through a reset, and puts everyth
 - [SPEC.md](SPEC.md): what Iterum does and how.
 - [design/](design/DESIGN.md): the design, running in a browser with made-up data. It backs up nothing.
 
-![Eight screens of the design in daylight](design/pictures/day-1.jpg)
+It comes in two looks: Full, in 3D, and Minimal, for slower PCs.
+
+![Four screens of the design in daylight](design/pictures/day-1.jpg)
 
 To open the design you need Node.js 22 or newer:
 

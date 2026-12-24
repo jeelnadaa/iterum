@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { bed } from './bed/bed'
+import { bed, type Look } from './bed/bed'
 import { paint, type SectionId, type Theme } from './bed/palette'
 import { sound } from './bed/sound'
 import { failures, tasks as seedTasks, type Failure, type Task } from './data'
@@ -16,6 +16,9 @@ export interface State {
   theme: Theme
   sound: boolean
   calm: boolean
+  look: 'auto' | Look      // what was asked for
+  drawn: Look              // what is on screen
+  why: string              // the reason, when Iterum chose Minimal
   detailed: boolean
   tips: boolean
   tasks: Task[]
@@ -36,7 +39,7 @@ const resolve = (c: State['themeChoice']): Theme => (c === 'system' ? (query.mat
 let state: State = {
   path: location.hash.replace(/^#\/?/, '') || 'home',
   themeChoice: choice, theme: resolve(choice), sound: sound.on,
-  calm: saved('calm') === 'on', detailed: saved('detailed') === 'on', tips: saved('tips') !== 'off',
+  calm: saved('calm') === 'on', look: (saved('look') as State['look']) ?? 'auto', drawn: 'full', why: '', detailed: saved('detailed') === 'on', tips: saved('tips') !== 'off',
   tasks: seedTasks, unlocked: false, vaultSaved: false, lost: ['notes', 'shop', 'raw'], failed: failures,
   update: 'ready', offline: false, empty: false, toasts: [], dialog: null,
 }
@@ -90,6 +93,33 @@ query.addEventListener('change', () => { if (state.themeChoice === 'system') set
 
 export function setSound(v: boolean) { sound.set(v); set({ sound: v }) }
 export function setCalm(v: boolean) { localStorage.setItem('iterum.calm', v ? 'on' : 'off'); bed.forceCalm = v; document.documentElement.dataset.calm = String(v); set({ calm: v }) }
+
+/** What suits this PC. The real app asks Windows; a browser only gives hints. */
+function suits(): [Look, string] {
+  const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8, cores = navigator.hardwareConcurrency || 8
+  if (saved('slow') === 'on') return ['minimal', '3D was slow here']
+  if (memory <= 4) return ['minimal', 'this PC has little memory']
+  if (cores <= 2) return ['minimal', 'this PC has few processor cores']
+  return ['full', '']
+}
+export async function startLook() {
+  const auto = state.look === 'auto', [want, why] = auto ? suits() : [state.look as Look, '']
+  const drawn = await bed.use(want, auto)
+  set({ drawn, why: drawn === want ? why : 'there is no graphics card for 3D' })
+}
+export function setLook(look: State['look']) {
+  localStorage.setItem('iterum.look', look)
+  localStorage.removeItem('iterum.slow') // choosing again means trying again
+  set({ look })
+  return startLook()
+}
+// Too slow even with everything turned down. Change over only if the choice was left to Iterum.
+bed.slow = () => {
+  if (state.look !== 'auto') return
+  localStorage.setItem('iterum.slow', 'on')
+  void startLook().then(() => toast('3D was slow on this PC, so this is the Minimal look.', { undo: () => void setLook('full') }))
+}
+
 export function setDetailed(v: boolean) { localStorage.setItem('iterum.detailed', v ? 'on' : 'off'); set({ detailed: v }) }
 export function setTips(v: boolean) { localStorage.setItem('iterum.tips', v ? 'on' : 'off'); set({ tips: v }) }
 

@@ -22,7 +22,7 @@ function Found() {
 function Drives() {
   const [vols, setVols] = useState(volumes), [pick, setPick] = useState('')
   return (
-    <Page title="Three disks." scene={cityOf(vols, pick)} tabs={<SubTabs at="drives" />} lead="Each block is a drive letter, as tall as it is full. The coloured ones go when you reset.">
+    <Page title="Three disks." scene={cityOf(vols, pick)} tabs={<SubTabs at="drives" />} lead="Each block is a drive letter. The higher it goes, the fuller the drive. The coloured ones go when you reset.">
       <DriveList vols={vols} setVols={setVols} onPick={setPick} />
       <Fold title="Not looked at"><p>Two hidden partitions and a network drive, <code>\\nas\media</code>. It’s on another machine, so a reset won’t touch it.</p></Fold>
     </Page>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { bed } from '../bed/bed'
-import { go, openDialog, set, setCalm, setDetailed, setSound, setTheme, setTips, toast, use } from '../store'
+import { go, openDialog, set, setCalm, setDetailed, setLook, setSound, setTheme, setTips, toast, use } from '../store'
 import { Btn, Dialog, Field, Fold, Meter, Page, Pick, Plate, Seg, Select, Status, Switch, Tabs } from '../ui/kit'
 import { Icon, type IconName } from '../ui/icons'
 
@@ -8,10 +8,13 @@ const SubTabs = ({ at }: { at: string }) => <Tabs label="Settings" value={at} se
 
 function Look() {
   const theme = use((s) => s.themeChoice), snd = use((s) => s.sound), calm = use((s) => s.calm), det = use((s) => s.detailed), tips = use((s) => s.tips)
+  const look = use((s) => s.look), drawn = use((s) => s.drawn), why = use((s) => s.why), min = drawn === 'minimal'
   return (
     <Page title="Suit yourself." scene={['hand', { pose: 'open', gesture: 'tap' }]} tabs={<SubTabs at="look" />}>
+      <Pick label="Look" value={look} set={(v) => void setLook(v)} options={[{ v: 'auto', icon: 'pc', t: 'Automatic', d: look !== 'auto' ? 'Iterum picks what suits this PC.' : min ? `Minimal, because ${why}.` : 'Full, because this PC can draw it.' }, { v: 'full', icon: 'hand', t: 'Full', d: 'Pins in 3D that move.' }, { v: 'minimal', icon: 'file', t: 'Minimal', d: 'The same pages, printed flat. For slower PCs.' }]} />
+      {look === 'full' && min && <Status k="warn">3D can’t start on this PC, so you see Minimal.</Status>}
       <div className="line" style={{ justifyContent: 'space-between' }}><b>Light</b><Seg label="Light" value={theme} set={(v) => setTheme(v)} options={[['system', 'Same as Windows'], ['day', 'Day'], ['night', 'Night']]} /></div>
-      <div><Switch label="Less movement" note="Pages change at once and the pins stay put. Follows Windows until you change it." on={calm} set={setCalm} /><Switch label="Sound" note="Pins click when they move. Never while a backup runs." on={snd} set={setSound} /><Switch label="Detailed view" note="Adds IDs, hashes and exact times." on={det} set={setDetailed} /><Switch label="Show button tips" note="Tips about safety stay on." on={tips} set={setTips} /></div>
+      <div>{!min && <Switch label="Less movement" note="Pages change at once and the pins stay put. Follows Windows until you change it." on={calm} set={setCalm} />}<Switch label="Sound" note={min ? 'Buttons click when you press them. Never while a backup runs.' : 'Pins click when they move. Never while a backup runs.'} on={snd} set={setSound} /><Switch label="Detailed view" note="Adds IDs, hashes and exact times." on={det} set={setDetailed} /><Switch label="Show button tips" note="Tips about safety stay on." on={tips} set={setTips} /></div>
       <div className="cols"><Select label="Language" value="English" set={() => {}} options={['English', 'Deutsch', 'Español', 'हिन्दी', '日本語']} /><Select label="Text size" value="Same as Windows" set={() => {}} options={['Same as Windows', '100%', '125%', '150%', '200%']} /></div>
     </Page>
   )

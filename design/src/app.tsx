@@ -10,7 +10,7 @@ import { RestorePages } from './screens/restore'
 import { SettingsPages } from './screens/settings'
 import { VaultPages } from './screens/vault'
 import { Welcome } from './screens/welcome'
-import { dropToast, get, go, link, openDialog, set, setSound, setTheme, toast, use } from './store'
+import { dropToast, get, go, link, openDialog, set, setSound, setTheme, toast, use, setLook } from './store'
 import { Btn, Dialog, Status, Tips, Title } from './ui/kit'
 import { Icon, type IconName } from './ui/icons'
 import { sound } from './bed/sound'
@@ -46,6 +46,8 @@ function Rail() {
 }
 
 const previews: [string, IconName, () => void][] = [
+  ['Full or Minimal look', 'star', () => void setLook(get().drawn === 'full' ? 'minimal' : 'full')],
+  ['3D too slow for this PC', 'clock', () => { void setLook('auto').then(() => bed.slow()) }],
   ['First run', 'hand', () => go('welcome')],
   ['Never backed up', 'backups', () => { set({ empty: true }); go('home'); go('backups') }],
   ['Backup running', 'play', () => go('backups/new/run')],
@@ -83,6 +85,7 @@ const all: Hit[] = [
   ...nav.map((n): Hit => ({ id: 'nav' + n.v, icon: n.icon, name: n.t, sub: n.tip, run: () => go(n.v) })),
   { id: 'a1', icon: 'hand', name: 'Is it safe to wipe?', sub: 'Shows what you would lose', run: () => go('home/wipe') },
   { id: 'a2', icon: 'backups', name: 'Back up now', sub: 'To BACKUP-2', run: () => go('backups/new/run') },
+  { id: 'a4', icon: 'star', name: 'Full or Minimal look', sub: 'Settings, Look and feel. Minimal suits slower PCs', run: () => go('settings/look') },
   { id: 'a3', icon: 'update', name: 'Check for updates', sub: 'Settings, Updates', run: () => go('settings/updates') },
 ]
 

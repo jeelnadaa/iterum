@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Product | Iterum: Windows environment backup and reconstruction |
-| Version | 2.5 |
+| Version | 2.6 |
 | Date | 2026-12-24 |
 | Status | Draft for review. No implementation has started. |
 | Project type | Free, public showcase project. Nothing is sold and there is no commercial launch |
@@ -1864,6 +1864,9 @@ One table handles both categories and items: selection, status, version, destina
 
 - Follow Windows design conventions, light, dark and high-contrast themes, and system accent colours.
 - Animation is short and useful, and respects the reduced-motion setting.
+- **Two looks with the same pages and features.** **Full** uses 3D and motion. **Minimal** is flat and still, uses no 3D, and does not load the 3D code, so Iterum stays quick on low-end PCs.
+- The look is **Automatic**, **Full** or **Minimal**, offered on first run and in Settings. Automatic starts with Minimal when the PC has 4 GB of memory or less, 2 processor cores or fewer, or no graphics card for 3D. If Full runs too slowly, Automatic changes to Minimal, says so and offers **Undo**.
+- A look never changes what is backed up, restored or shown. Everything a picture shows is also written as text.
 - **Progress is real.** Show measured bytes, files and steps. If an installer gives no progress, say "Installing" with elapsed time. Do not invent a percentage.
 - Remaining time appears only when it can be estimated reasonably.
 - Fully usable by keyboard and screen reader. Target WCAG 2.2 AA. Status never relies on colour alone.

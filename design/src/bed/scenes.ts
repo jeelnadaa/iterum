@@ -1,6 +1,26 @@
 // What the pins can become. Each scene writes a height, a colour and an accent for the pins on its stage.
-import type { Box, Paper } from './bed'
 import { lerpPose, poses, sample, sculpt, type Pose, type PoseName } from './hand'
+
+export interface Box { x0: number; y0: number; x1: number; y1: number; cx: number; cy: number; w: number; h: number }
+
+/** What a scene draws on. All positions are in pins, y points up. */
+export interface Paper {
+  cols: number
+  rows: number
+  X: Float32Array
+  Y: Float32Array
+  T: Float32Array   // height
+  K: Float32Array   // 0 resting colour, 1 raised colour
+  H: Float32Array   // 0 to 1, accent colour
+  stage: Box
+  time: number      // seconds since the scene began
+  dt: number
+  pointer: { x: number; y: number; over: boolean; down: boolean }
+  calm: boolean     // reduced motion
+  flat?: boolean    // printed: height can't be seen, so size has to say it
+  text(label: string, w: number, h: number, weight?: number): { d: Float32Array; w: number; h: number }
+  each(box: Box, fn: (i: number, x: number, y: number) => void): void
+}
 
 export type SceneParams = Record<string, any>
 type Memo = Record<string, any>
@@ -132,6 +152,7 @@ const city: Scene = (p, a, m) => {
       const e = Math.min(x - x0, x1 - x, y - y0, y1 - y)
       p.T[i] = 0.3 + ((0.8 + k.v * 6.5) + (on ? 2.4 : 0)) * grow - (e < 1.8 ? 0.35 : 0)
       p.K[i] = grow
+      if (p.flat && y - y0 > (y1 - y0) * k.v) { p.T[i] = 0.5; p.K[i] = k.hot ? 0 : 0.28; p.H[i] = k.hot ? 0.28 : 0; return } // the empty part of the drive
       p.H[i] = k.hot ? grow : on ? 0.0 : 0
     })
   })
@@ -200,7 +221,8 @@ const trace: Scene = (p, a, m) => {
   const b = p.stage, marks = a.marks as number[]
   const speed = a.back ? -1 : 1, beats = Math.max(2, Math.min(marks.length, Math.round(b.w / 11)))
   const amp = Math.min(b.h * 0.46, b.w * 0.36)
-  m.s = (m.s ?? 0) + (p.calm ? 0 : p.dt * speed * 0.5 * Math.max(0, 1 - p.time / (a.busy ? 12 : 5)))
+  // standing still, it shows the stretch with the most trouble in the middle
+  m.s = p.calm ? marks.indexOf(Math.max(...marks)) - Math.floor(beats / 2) : (m.s ?? 0) + (p.dt * speed * 0.5 * Math.max(0, 1 - p.time / (a.busy ? 12 : 5)))
   // one heartbeat for each mark: a small rise, a tall spike, a dip, then quiet
   const at = (x: number) => {
     const u = ((x - b.x0) / b.w) * beats + m.s, k = Math.floor(u), f = u - k
