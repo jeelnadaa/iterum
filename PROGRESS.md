@@ -7,7 +7,7 @@ What exists, and how far each part has been checked. The full description of eve
 | Planned | Not started. |
 | In progress | Partly written. |
 | Implemented | Written, and tested on made-up PCs in temporary folders. |
-| **Verified** | Implemented, and also seen working on real Windows, or against the real other side. |
+| **Verified** | Implemented, and also seen working on real Windows, or against the real other side. GitHub repeats most of this for every push, on a Windows that is deleted afterwards. |
 
 There has been no independent security review. Treat everything as experimental, and keep a second copy of anything that matters.
 
@@ -18,7 +18,7 @@ There has been no independent security review. Treat everything as experimental,
 | Backup format: encryption, chunks, packs, archives | Implemented | Damage, wrong passphrases, power cuts and hostile paths are tested. |
 | Recovery key, and shares for trusted people | Implemented | One key opens the vault and every place made on this PC. |
 | Unlocking the vault with Windows Hello | Implemented | Nobody has tried it yet: it needs a finger, a face or a PIN. |
-| Backup of files, with open and cloud-only files reported | Implemented | Shadow copies need an administrator and are not tested on real Windows yet. |
+| Backup of files, also of open ones | **Verified** | A file held shut by another program was saved through a real shadow copy. Cloud-only files are only tested on made-up PCs. |
 | File restore with conflicts, and exact undo | Implemented | Cut off at every step in tests, then continued. |
 | Quarantine | Implemented | |
 | Vault: notes, keys, passwords, CSV import | Implemented | All notes live in the encrypted vault. There is no second place for ordinary ones, as the spec describes. |
@@ -36,11 +36,12 @@ There has been no independent security review. Treat everything as experimental,
 | --- | --- | --- |
 | Finding apps and matching them to a source | **Verified** | Ran on a real PC, read only. |
 | Finding developer tools, projects and environments | **Verified** | Ran on a real PC, read only. |
+| Elevated helper | **Verified** | Changes a variable of the PC, a Windows feature, a driver and a shadow copy, and refuses what is not on its list. |
 | Restore plan with places, conflicts and space | Implemented | |
-| Installing through WinGet, then checking the result | Implemented | Tests play WinGet. Real installs are not tested yet. |
-| Packages, extensions and Python environments | Implemented | Same limit. |
+| Installing through WinGet, then checking the result | **Verified** | Notepad++ and zoxide were removed and came back with their settings. Chocolatey and Scoop are only tested with stand-ins. |
+| Packages, extensions and Python environments | Implemented | Tested with stand-ins for the package managers. |
 | Environment variables and PATH | Implemented | Tested below a test key in the registry. |
-| Undo of a whole restore, with leftovers listed | Implemented | Same limit as installs. |
+| Undo of a whole restore, with leftovers listed | **Verified** | Real apps, their settings and a Linux were taken away again. |
 | Retry, pause and continuing after a power cut | Implemented | |
 | Action Center | Implemented | |
 | Recipes, and an editor to write them | Implemented | |
@@ -50,10 +51,11 @@ There has been no independent security review. Treat everything as experimental,
 
 | Feature | State | Notes |
 | --- | --- | --- |
-| Hardware and drivers | In progress | Reading is done. Adding a driver is not tested on real Windows. |
+| Hardware and drivers | **Verified** | A real driver was exported, removed and added again. Finding a replacement for other hardware is only tested on made-up PCs. |
 | Browsers, game saves, notes, Windows settings | Implemented | |
 | Password transfer for Chromium browsers | Implemented | Tested with a planted file. Not tried with a real browser yet. |
-| WSL and Docker volumes | In progress | Not tested on real Windows. |
+| WSL | **Verified** | With a small Linux of WSL version 1. Version 2 uses the same commands, but was not tried. |
+| Docker volumes | Implemented | Not tried with a real Docker yet. |
 | Health check, ready-to-wipe check, Reset USB | Implemented | |
 | Installers from GitHub releases | Implemented | Downloads are checked against GitHub’s own hashes, on real releases too. |
 | Rescue mode | Implemented | Tested with real registry files on a made-up old disk. |

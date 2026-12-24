@@ -1,6 +1,6 @@
 // Starts the real Iterum on a PC that exists only in a folder, and drives its window.
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -20,17 +20,20 @@ export function madeUp() {
   return { dir, clear: () => { execFileSync(maker, ['clear', dir]); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) } }
 }
 
-let port = 9400 + Math.floor(Math.random() * 400)
+/** Windows ignores the variable for programs that run as administrator, as everything does on GitHub. There, check.yml sets the same as a policy. */
 export async function start(dir, pc, args = []) {
-  const at = ++port
-  const p = spawn(exe, args, { env: { ...process.env, ITERUM_MACHINE: join(dir, pc + '.json'), ITERUM_DATA: join(dir, pc + '-data'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${at}` }, stdio: ['ignore', 'ignore', 'pipe'] })
+  const p = spawn(exe, args, { env: { ...process.env, ITERUM_MACHINE: join(dir, pc + '.json'), ITERUM_DATA: join(dir, pc + '-data'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=0` }, stdio: ['ignore', 'ignore', 'pipe'] })
   let said = ''
   p.stderr.on('data', (x) => (said += x))
+  const data = join(dir, pc + '-data'), where = join(data, 'window/EBWebView/DevToolsActivePort')
+  rmSync(where, { force: true })
   let browser
   for (let i = 0; !browser; i++) {
-    if (p.exitCode !== null || i > 120) throw new Error(`Iterum did not open its window. ${said}`)
+    if (p.exitCode !== null || i > 120) { p.kill(); throw new Error(`Iterum did not open its window${existsSync(where) ? '' : ', or it can’t be reached'}. ${said}`) }
     await sleep(500)
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${at}`).catch(() => null)
+    let port = 0
+    try { port = +readFileSync(where, 'utf8').split('\n')[0] } catch { continue }
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15000 }).catch(() => null)
     if (browser && !browser.contexts()[0]?.pages()[0]) { await browser.close(); browser = null }
   }
   const page = browser.contexts()[0].pages()[0]

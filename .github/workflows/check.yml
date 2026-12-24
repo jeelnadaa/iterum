@@ -41,8 +41,11 @@ jobs:
           cargo test -p iterum-core --locked --test s3 -- --ignored
       - run: npm run tauri -w iterum -- build --debug --no-bundle
       - run: cargo build -p iterum-core --example made_up --locked
+      - name: Let the test see into the window
+        run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v iterum.exe /d "--remote-debugging-port=0" /f
       - name: The window, clicked through
         run: npm run test -w iterum
+        timeout-minutes: 30
         env: { ITERUM_SHOTS: '${{ runner.temp }}\shots' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
