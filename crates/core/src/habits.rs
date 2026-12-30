@@ -135,6 +135,8 @@ fn groups(files: &[String]) -> BTreeMap<String, Vec<String>> {
 
 /// Keys below `Software` that were written since `from`, one for each app.
 fn keys_since(m: &Machine, from: i64) -> Vec<(String, Vec<String>)> {
+    // Windows stamps keys with a clock that only moves every 16 ms, so it can be that far behind.
+    let from = from - 16;
     fn changed(k: &RegKey, at: &str, from: i64, depth: usize, out: &mut Vec<String>) {
         if k.query_info().is_ok_and(|i| from_windows((i.last_write_time.dwHighDateTime as u64) << 32 | i.last_write_time.dwLowDateTime as u64) >= from) {
             out.push(at.into());

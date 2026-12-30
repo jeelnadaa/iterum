@@ -142,11 +142,13 @@ pub fn describe(kind: &str, name: &str, f: &Value) -> Task {
             t.if_skipped = "It doesn’t run on this PC.".into();
         }
         "key" => {
-            t.title = format!("Put {name} back");
-            t.why = "Private keys are never in the ordinary part of a backup.".into();
-            t.steps = steps(&["Unlock your vault and open the entry of the key.", "Save its file to the folder below.", "If you didn’t add it, make a new key and tell the services that knew the old one."]);
-            t.exact = vec![("Where it was".into(), s("path"))];
-            t.if_skipped = "Servers that expect this key won’t let you in.".into();
+            let names = l("names", "name");
+            t.title = "Put your keys back".into();
+            t.why = "Private keys come only out of your vault, and only when you say so.".into();
+            t.steps = steps(&["Open your vault with its password.", "On the page Keys, choose Put them back. Each one goes to its old folder.", "For a key you never put into the vault, make a new one and tell the services that knew the old one."]);
+            t.exact = if names.is_empty() { vec![("Where it was".into(), s("path"))] } else { vec![("Keys you had".into(), names.join(", "))] };
+            t.buttons = vec![button("Open your keys", "page", "vault/keys")];
+            t.if_skipped = "Servers that expect these keys won’t let you in, and you can’t sign with them.".into();
         }
         "sign_in" => {
             t.title = format!("Sign in to {name}");

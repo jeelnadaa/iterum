@@ -331,23 +331,6 @@ pub fn notable(m: &Machine, f: &Found) -> Vec<Item> {
                 i.tab = Tab::Unsure;
                 i = i.why("A virtual disk. Shut its machine down before the backup.");
             }
-            "key" => {
-                // `.pem` files are mostly public certificates.
-                let private = |p: &Path| fs::read(p).is_ok_and(|b| b.windows(11).any(|w| w == b"PRIVATE KEY"));
-                if n.to_lowercase().ends_with(".pem") && !(x.bytes < 1 << 20 && private(&x.path)) {
-                    continue;
-                }
-                // Certificates that belong to apps are everywhere; only the person's own places count.
-                if ["roaming_app_data", "local_app_data", "program_data"].iter().any(|d| m.folder(d).is_some_and(|w| starts_with(&x.path, w))) || f.projects.lock().unwrap().iter().any(|q| starts_with(&x.path, q)) || x.path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
-                    continue;
-                }
-                i.kind = Kind::Keys;
-                i.selected = false;
-                i.tab = Tab::Unsure;
-                i.group = Group::Hard;
-                i.limits.push(Limit { code: None, text: "A key file. Add it to the vault, where it needs its own unlock.".into() });
-                i = i.why("A private key or certificate.");
-            }
             "vpn" => i = i.why("A VPN connection."),
             "licence" => i = i.why("Looks like a licence file."),
             "catalogue" => i = i.why("A Lightroom catalogue. The photos themselves may lie elsewhere."),
@@ -372,46 +355,6 @@ pub fn notable(m: &Machine, f: &Found) -> Vec<Item> {
     }
     // Many small ones of a kind only bury the rest.
     out.truncate(200);
-    out
-}
-
-/// Names only. Keys never go into an ordinary backup by themselves.
-pub fn keys(m: &Machine) -> Vec<Item> {
-    let mut out = vec![];
-    let ssh = m.profile().join(".ssh");
-    let mut found: Vec<(String, PathBuf)> = vec![];
-    for p in list(&ssh) {
-        use std::io::Read;
-        let mut b = [0; 64];
-        let n = fs::File::open(&p).and_then(|mut f| f.read(&mut b)).unwrap_or(0);
-        if b[..n].starts_with(b"-----BEGIN ") && b[..n].windows(11).any(|w| w == b"PRIVATE KEY") {
-            found.push((format!("SSH key “{}”", name(&p)), p));
-        }
-    }
-    let gpg = [m.roaming().join("gnupg"), m.profile().join(".gnupg")].into_iter().find(|d| list(&d.join("private-keys-v1.d")).iter().any(|p| p.extension().is_some_and(|e| e == "key")));
-    found.extend(gpg.map(|d| ("GPG keys".to_string(), d)));
-    for (title, p) in found {
-        let s = measure(&p);
-        out.push(Item {
-            id: format!("key:{}", tag(&p.to_string_lossy())),
-            kind: Kind::Keys,
-            tab: Tab::Files,
-            name: title,
-            detail: p.display().to_string(),
-            location: p.clone(),
-            drive: drive(m, &p),
-            bytes: s.bytes,
-            files: s.files,
-            group: Group::Only,
-            returns: Return::Help,
-            support: Support::Basic,
-            adapter: "core.key".into(),
-            why: vec!["A private key. It opens servers or signs work.".into()],
-            limits: vec![Limit { code: None, text: "Not in the backup unless you add it to the vault.".into() }],
-            forgotten: true,
-            ..Default::default()
-        });
-    }
     out
 }
 

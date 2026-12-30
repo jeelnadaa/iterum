@@ -8,7 +8,7 @@ use crate::save::{self, Manifest};
 use crate::storage::{Bucket, Place, Where};
 use crate::watch::{self, Schedule};
 use crate::wipe::{self, DriveFacts, Export, Newest, Sheet};
-use crate::{admin, backup, env, files, hardware, usb, vault, web};
+use crate::{admin, backup, env, files, hardware, keybox, keys, usb, vault, web};
 use iterum_format::archive::{self, Archive};
 use iterum_format::repo::{Depth, Keep, Verdict};
 use iterum_format::store::{LocalDir, Storage};
@@ -844,7 +844,12 @@ impl Engine {
     fn report(&self, seen: &Seen, saved: &scan::Saved) -> Result<scan::Report> {
         let s = own::get(&self.db)?;
         let stays: HashSet<&str> = seen.machine.volumes.iter().filter(|d| fate(&s.drives, &d.volume) == Fate::Stay).map(|d| d.volume.letter.as_str()).collect();
-        Ok(scan::coverage(&seen.scan, saved, &|l| !stays.contains(l), &self.accepted()?))
+        Ok(scan::coverage(&seen.scan, saved, &self.key_states(&seen.scan, None)?, &|l| !stays.contains(l), &self.accepted()?))
+    }
+    /// What is safe of the keys: in the vault, or in the files of the last backup.
+    pub(super) fn key_states(&self, s: &Scan, filed: Option<&keys::Filed>) -> Result<HashMap<String, keys::State>> {
+        let last = if filed.is_none() { self.db.get("keys_filed")?.unwrap_or_default() } else { Default::default() };
+        Ok(keys::states(&s.items, &keybox::kept(&self.vault, &self.db)?, self.vault.exists() && self.vault.is_saved(&self.db), filed.unwrap_or(&last)))
     }
     fn found(&self, a: &Args) -> Result<Value> {
         let s = self.seen(a)?;
@@ -948,6 +953,7 @@ impl Engine {
         if !old && !small {
             p.last_backup = done.snapshot.time;
             self.db.set("last", &Last { snapshot: hex.clone(), place: id.clone(), items: done.items })?;
+            self.db.set("keys_filed", &save::filed(&repo, &done.snapshot, &seen.scan.items)?)?;
             self.db.set("met", &seen.scan.items.iter().map(|i| &i.id).chain(&met).collect::<HashSet<_>>())?;
             if let Some(v) = &vault {
                 self.vault.mark_saved(&self.db, v)?;
@@ -1280,6 +1286,13 @@ impl Engine {
             seen: self.db.get("connected")?.unwrap_or_default(),
             windows_disks: m.windows_drive().map(|d| d.volume.disks.clone()).unwrap_or_default(),
             newer: newer as u64,
+            lone_keys: match self.seen.read().unwrap().as_ref() {
+                Some(x) => {
+                    let st = self.key_states(&x.scan, None)?;
+                    x.scan.items.iter().filter(|i| i.group == Group::Only && !accepted.contains(&i.id) && matches!(st.get(&i.id), Some(keys::State::Nowhere | keys::State::Changed))).count() as u64
+                }
+                None => 0,
+            },
             vault_unsaved: last > 0 && !self.vault.is_saved(&self.db),
             sick: self.sick.lock().unwrap().1.clone(),
         };
@@ -1385,9 +1398,18 @@ impl Engine {
             .iter()
             .filter(|d| !matches!(d.volume.kind.as_str(), "network" | "optical"))
             // A stick with a backup on it is not asked about when nobody plans to erase it.
-            .map(|d| DriveFacts { letter: d.volume.letter.clone(), label: d.volume.label.clone(), fate: serde_json::to_value(fate(&s.drives, &d.volume)).ok().and_then(|v| v.as_str().map(Into::into)).unwrap_or_default(), bitlocker: d.volume.bitlocker.clone(), is_windows: d.volume.is_windows, efs_files: seen.scan.encrypted.get(&d.volume.letter).copied().unwrap_or(0) })
+            .map(|d| DriveFacts { letter: d.volume.letter.clone(), label: d.volume.label.clone(), fate: serde_json::to_value(fate(&s.drives, &d.volume)).ok().and_then(|v| v.as_str().map(Into::into)).unwrap_or_default(), bitlocker: d.volume.bitlocker.clone(), is_windows: d.volume.is_windows, efs_files: seen.scan.encrypted.get(&d.volume.letter).copied().unwrap_or(0), ..Default::default() })
             .collect();
-        let rep = self.report(&seen, &saved)?;
+        // Judged by the backup that survives, not by the last one that was made.
+        let filed = match &open {
+            Some((repo, hex)) => save::filed(repo, &repo.snapshot(hex)?, &seen.scan.items)?,
+            None => Default::default(),
+        };
+        let states = self.key_states(&seen.scan, Some(&filed))?;
+        let efs = seen.scan.items.iter().filter_map(|i| Some((i, keys::of(i)?))).any(|(i, k)| k.sort == keys::Sort::Encryption && !k.thumb.is_empty() && states.get(&i.id) == Some(&keys::State::Safe));
+        f.drives.iter_mut().for_each(|d| d.efs_safe = efs);
+        let gone = |l: &str| !f.drives.iter().any(|d| d.fate == "stay" && d.letter == l);
+        let rep = scan::coverage(&seen.scan, &saved, &states, &gone, &self.accepted()?);
         f.lost = rep.rows.into_iter().filter(|x| x.lost).collect();
         let stays: HashSet<&str> = f.drives.iter().filter(|d| d.fate == "stay").map(|d| d.letter.as_str()).collect();
         let items = &seen.scan.items;

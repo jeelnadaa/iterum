@@ -79,13 +79,13 @@ export function Review({ r, compact }: { r: ReturnType<typeof useFound>; compact
 function Line({ i, on, set, open, toggle, fresh, f, byId, state, old }: { i: Item; on: boolean; set: (v: boolean) => void; open: boolean; toggle: () => void; fresh: boolean; f: Found; byId: Map<string, Item>; state?: Found['report']['rows'][number]; old: boolean }) {
   const w = returns[i.returns]
   return (
-    <div className={`row pickable ${on ? '' : 'gone'}`}>
-      <Check on={on} set={set} label={i.name} hide />
+    <div className={`row pickable ${on || i.kind === 'keys' ? '' : 'gone'}`}>
+      {i.kind === 'keys' ? <span /> : <Check on={on} set={set} label={i.name} hide />}
       <span className="tile"><Icon n={kindIcon[i.kind] ?? 'file'} /></span>
       <button type="button" className="plain" onClick={toggle} aria-expanded={open} data-tip={open ? 'Close' : 'Show the details'}><b>{i.name}</b> {i.version && <span className="note">{i.version}</span>} {fresh && <Status k="warn" tip="It was not here at the last look.">New</Status>}
         <small>{i.why[0] ?? i.detail ?? kindName[i.kind]}</small>{i.location && <small className="mono">{i.location}</small>}
         {i.limits.length > 0 && <span className="warnline"><Icon n="bang" size={11} />{i.limits[0].text}</span>}</button>
-      <span className="end" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}><span className="num">{i.bytes > 0 ? size(i.bytes) : ''}</span><Status k={w[1]} tip={w[2]}>{w[0]}</Status></span>
+      <span className="end" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>{i.kind === 'keys' ? <Btn small icon="vault" tip="Keys are saved in your vault, not as ordinary files" {...link('vault/keys')}>See your keys</Btn> : <><span className="num">{i.bytes > 0 ? size(i.bytes) : ''}</span><Status k={w[1]} tip={w[2]}>{w[0]}</Status></>}</span>
       {open && <Details i={i} f={f} byId={byId} state={state} old={old} />}
     </div>
   )

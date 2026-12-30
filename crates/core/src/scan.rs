@@ -7,7 +7,7 @@ use crate::items::*;
 use crate::machine::{Machine, below, same_path, starts_with};
 use crate::recipes::{self, Recipe};
 use crate::walk::{Found, Sum, Walk};
-use crate::{extras, prefs, projects, tools, win};
+use crate::{extras, keys, prefs, projects, tools, win};
 use iterum_format::{Code, Result, now};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -139,7 +139,9 @@ pub fn run(m: &Machine, o: &Options, ctl: &Control, tell: &(dyn Fn(Tick) + Sync)
     items.extend(extras::saves(m, &f));
     items.extend(extras::notes(m, &f));
     items.extend(extras::notable(m, &f));
-    items.extend(extras::keys(m));
+    let (own, note) = keys::find(m, &f, &dirs);
+    items.extend(own);
+    notes.extend(note);
     items.extend(extras::wsl(m));
     let (volumes, note) = extras::docker(m, &running);
     items.extend(volumes);
@@ -546,6 +548,8 @@ pub struct Row {
     pub accepted: bool,
     /// It would be gone after a wipe.
     pub lost: bool,
+    /// A private key. It is saved through the vault.
+    pub key: bool,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -559,7 +563,7 @@ pub struct Report {
 pub type Saved = HashMap<String, Vec<crate::backup::Problem>>;
 
 /// Puts every item and every unexplained area into exactly one group.
-pub fn coverage(scan: &Scan, saved: &Saved, erased: &dyn Fn(&str) -> bool, accepted: &HashSet<String>) -> Report {
+pub fn coverage(scan: &Scan, saved: &Saved, kept: &HashMap<String, keys::State>, erased: &dyn Fn(&str) -> bool, accepted: &HashSet<String>) -> Report {
     let mut r = Report::default();
     let by_id: HashMap<&str, &Item> = scan.items.iter().map(|i| (i.id.as_str(), i)).collect();
     for i in &scan.items {
@@ -567,7 +571,18 @@ pub fn coverage(scan: &Scan, saved: &Saved, erased: &dyn Fn(&str) -> bool, accep
         let mut row = Row { id: i.id.clone(), name: i.name.clone(), detail: i.detail.clone(), drive: i.drive.clone(), bytes: i.bytes, accepted: accepted.contains(&i.id), ..Default::default() };
         let limit = i.limits.iter().find(|l| l.code.is_some());
         let files = matches!(i.kind, Kind::Folder | Kind::File | Kind::Project | Kind::Saves | Kind::Mail | Kind::Fonts | Kind::Settings) || i.facts["portable"] == true || matches!(i.kind, Kind::Wsl | Kind::Docker);
-        (row.state, row.reason, row.code) = if i.group == Group::Junk {
+        row.key = i.kind == Kind::Keys;
+        (row.state, row.reason, row.code) = if row.key {
+            match kept.get(&i.id).copied().unwrap_or_default() {
+                keys::State::Safe => (Coverage::BackedUp, "In your vault, and that is in the last backup.".into(), None),
+                keys::State::File => (Coverage::BackedUp, "In the last backup, inside its folder.".into(), None),
+                keys::State::Vault => (Coverage::NotReviewed, "In your vault, but no backup has it yet.".into(), None),
+                keys::State::Changed => (Coverage::NotReviewed, "It changed since you put it into the vault.".into(), None),
+                _ if i.group == Group::Again => (Coverage::SkippedByUser, i.why.first().cloned().unwrap_or_default(), Some(Code::ExcludedByUser)),
+                keys::State::Stuck => (Coverage::CannotBeSaved, i.limits.first().map(|l| l.text.clone()).unwrap_or_default(), Some(Code::HardwareBound)),
+                keys::State::Nowhere => (Coverage::NotReviewed, "It exists only on this PC. Put it into your vault.".into(), None),
+            }
+        } else if i.group == Group::Junk {
             (Coverage::WillBeReinstalled, "Rebuildable. Its tool makes it again.".into(), None)
         } else if i.facts["remember"] == true {
             (Coverage::SkippedByUser, "On a drive that is staying. Its place is saved.".into(), None)
@@ -607,7 +622,7 @@ pub fn coverage(scan: &Scan, saved: &Saved, erased: &dyn Fn(&str) -> bool, accep
         let known: u64 = scan.items.iter().filter(|i| i.selected).flat_map(|i| &i.parts).filter(|p| app.iter().any(|a| starts_with(&p.path, &a.path))).map(|p| p.bytes).sum();
         if total > known {
             let id = "area:app-data".to_string();
-            r.rows.push(Row { name: "Data of apps Iterum doesn’t know".into(), detail: first.path.display().to_string(), drive: first.drive.clone(), bytes: total - known, state: Coverage::NotReviewed, code: None, reason: "Mostly caches and logins that only work here. Check any app you care about.".into(), accepted: accepted.contains(&id), lost: erased(&first.drive), id });
+            r.rows.push(Row { name: "Data of apps Iterum doesn’t know".into(), detail: first.path.display().to_string(), drive: first.drive.clone(), bytes: total - known, state: Coverage::NotReviewed, code: None, reason: "Mostly caches and logins that only work here. Check any app you care about.".into(), accepted: accepted.contains(&id), lost: erased(&first.drive), key: false, id });
         }
     }
     for a in scan.areas.iter().filter(|a| matches!(a.known_as.as_str(), "" | "other_user" | "locked")) {
@@ -625,7 +640,7 @@ pub fn coverage(scan: &Scan, saved: &Saved, erased: &dyn Fn(&str) -> bool, accep
                 _ if a.closed > 0 => (Coverage::NotChecked, format!("{} could not be opened.", count(a.closed, "folder inside", "folders inside")), Some(Code::AccessDenied)),
                 _ => (Coverage::NotReviewed, "Files beside the things that are listed.".into(), None),
             };
-            r.rows.push(Row { name: a.path.display().to_string(), detail: String::new(), drive: a.drive.clone(), bytes: left, state, code, reason, accepted: accepted.contains(&id), lost: erased(&a.drive), id });
+            r.rows.push(Row { name: a.path.display().to_string(), detail: String::new(), drive: a.drive.clone(), bytes: left, state, code, reason, accepted: accepted.contains(&id), lost: erased(&a.drive), id, key: false });
         }
     }
     for x in &r.rows {

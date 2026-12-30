@@ -37,6 +37,8 @@ pub struct DriveFacts {
     pub bitlocker: String,
     pub is_windows: bool,
     pub efs_files: u64,
+    /// The key that opens those files is in the vault, and that is in a backup.
+    pub efs_safe: bool,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -129,7 +131,10 @@ pub fn check(f: &Facts, accepted: &HashSet<String>) -> Verdict {
     let ok = f.drives_confirmed && unsure.is_empty();
     add(true, ok, "drives", if ok { "You confirmed which drives are erased" } else { "Say which drives will be erased" }, f.drives.iter().map(|d| format!("{} {}", d.letter, if d.fate == "erase" { "is erased" } else if d.fate == "stay" { "stays" } else { "is not decided" })).collect::<Vec<_>>().join(", ") + ".", &unsure, false, page("Go through your drives", "pc/drives"));
     // Each thing that would be lost is accepted by itself, under its own id.
-    let open: Vec<&Row> = f.lost.iter().filter(|r| !accepted.contains(&r.id)).collect();
+    let open: Vec<&Row> = f.lost.iter().filter(|r| r.key && !accepted.contains(&r.id)).collect();
+    let l: Vec<String> = open.iter().map(|r| format!("{} ({}). {}", r.name, r.detail, r.reason)).collect();
+    add(true, open.is_empty(), "keys", if open.is_empty() { "Your keys are safe" } else { "Some keys exist only on this PC" }, if open.is_empty() { "Nothing that signs, opens or logs in is left behind.".into() } else { format!("{} would be gone for good. Nobody can make the same key again.", count(open.len() as u64, "key", "keys")) }, &l, false, page("See your keys", "vault/keys"));
+    let open: Vec<&Row> = f.lost.iter().filter(|r| !r.key && !accepted.contains(&r.id)).collect();
     let taken: Vec<&Row> = f.lost.iter().filter(|r| accepted.contains(&r.id)).collect();
     let l: Vec<String> = open.iter().map(|r| if r.bytes > 0 { format!("{}, {}. {}", r.name, human(r.bytes), r.reason) } else { format!("{}. {}", r.name, r.reason) }).collect();
     add(true, open.is_empty(), "lost", if open.is_empty() { "Nothing is lost that you don’t know about" } else { "Some things would be lost" }, if open.is_empty() { if taken.is_empty() { "Everything on the erased drives is saved or can be installed again.".into() } else { format!("You accepted {}.", count(taken.len() as u64, "loss", "losses")) } } else { "They are on an erased drive and in no backup. Save them, or accept each one.".to_string() }, &l, false, page("Go through them", "home/lost"));
@@ -137,7 +142,7 @@ pub fn check(f: &Facts, accepted: &HashSet<String>) -> Verdict {
         add(true, accepted.contains(&format!("saved:bitlocker:{}", d.letter)), &format!("bitlocker:{}", d.letter), &format!("The BitLocker key of {}", d.letter), format!("{} stays, but may be locked after the reset. Without its key nobody can open it. Save the key somewhere else than on this PC.", d.letter), &[], false, Some(Button { label: "Open BitLocker settings".into(), does: "open".into(), with: "control:/name Microsoft.BitLockerDriveEncryption".into() }));
     }
     for d in f.drives.iter().filter(|d| d.fate == "stay" && d.efs_files > 0) {
-        add(true, accepted.contains(&format!("saved:efs:{}", d.letter)), &format!("efs:{}", d.letter), &format!("The key for encrypted files on {}", d.letter), format!("{} on {} open only with the key of this Windows account. Export the certificate first.", count(d.efs_files, "file", "files"), d.letter), &[], false, Some(Button { label: "Open certificates".into(), does: "open".into(), with: "certmgr.msc".into() }));
+        add(true, d.efs_safe || accepted.contains(&format!("saved:efs:{}", d.letter)), &format!("efs:{}", d.letter), &format!("The key for encrypted files on {}", d.letter), if d.efs_safe { "It is in your vault, and in your backup.".into() } else { format!("{} on {} open only with the key of this Windows account. Put that key into your vault first.", count(d.efs_files, "file", "files"), d.letter) }, &[], false, page("See your keys", "vault/keys"));
     }
     add(true, f.passphrase_proven, "passphrase", if f.passphrase_proven { "You know your passphrase" } else { "Type your passphrase once more" }, if f.passphrase_proven { "You typed it correctly.".into() } else { "Without it, or the recovery key, nobody can open your backup. Not even Iterum.".to_string() }, &[], false, page("Try it", "wipe/passphrase"));
     let left: Vec<&Export> = f.exports.iter().filter(|e| !e.done).collect();

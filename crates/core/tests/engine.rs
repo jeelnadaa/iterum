@@ -598,3 +598,64 @@ fn this_pc_its_settings_and_recipes() {
     assert_eq!(app.no("open", json!({ "what": "calc.exe" })).code, Code::PolicyBlocked);
     assert!(app.shop.log.lock().unwrap().iter().all(|l| !l.contains("calc")));
 }
+
+#[test]
+fn keys_are_found_kept_missed_and_put_back() {
+    let s = setup();
+    let (app, place, _) = first_day(&s);
+    app.job("backup", json!({ "place": place }));
+    let state = |app: &App, name: &str| id(pick(&app.ask("keys", json!({}))["here"], "name", |n| n.starts_with(name)), "state").to_string();
+    assert_eq!((state(&app, "id_ed25519"), state(&app, "shop.key")), ("nowhere".into(), "nowhere".into()));
+    let check = |app: &App| pick(&app.job("wipe_check", json!({}))["checks"], "id", |i| i == "keys").clone();
+    let c = check(&app);
+    assert!(c["ok"] == false && c["can_accept"] == false && c["list"].to_string().contains("shop.key"), "{c:#}");
+    let warns = |app: &App| list(&app.ask("warnings", json!({}))).iter().any(|w| w["id"] == "keys");
+    assert!(warns(&app));
+
+    // A closed vault takes nothing, and the list needs no open one.
+    app.ask("vault_lock", json!({}));
+    let k = app.ask("keys", json!({}));
+    assert!(k["back"].is_null() && list(&k["here"]).len() >= 4);
+    let pick_all: Vec<&Value> = list(&k["here"]).iter().filter(|x| x["key"]["weight"] != "easy").map(|x| &x["id"]).collect();
+    assert_eq!(app.no("keys_keep", json!({ "ids": pick_all })).code, Code::AuthRequired);
+    app.ask("vault_unlock", json!({ "password": PASS }));
+    let r = app.ask("keys_keep", json!({ "ids": pick_all }));
+    assert_eq!((r["kept"].as_u64(), list(&r["failed"]).len()), (Some(pick_all.len() as u64), 0));
+    assert_eq!(state(&app, "shop.key"), "vault");
+    assert!(!warns(&app) && check(&app)["ok"] == false, "the vault itself could still be lost");
+    app.job("backup", json!({ "place": place, "only": "vault" }));
+    app.ask("vault_lock", json!({}));
+    assert_eq!((state(&app, "shop.key"), state(&app, "Sign-in for npm")), ("safe".into(), "nowhere".into()));
+    assert_eq!(check(&app)["ok"], true);
+    // Changed since then: the old one in the vault is not good enough.
+    let at = s.old.home().join(".tauri/shop.key");
+    let was = read(at.clone());
+    put(at.clone(), was.replacen("dW50", "dW50dW50", 1));
+    assert_eq!(state(&app, "shop.key"), "changed");
+    put(at, was.clone());
+    app.ask("vault_unlock", json!({ "password": PASS }));
+    app.job("backup", json!({ "place": place }));
+    // Nothing of a key is in what the scan wrote down.
+    assert!(!app.ask("found", json!({})).to_string().contains(&was));
+    app.e.close();
+
+    let app = App::on(&s.new.m, &s.new.root, &s.data);
+    app.ask("settings_change", json!({ "with": { "looking": { "online": false } } }));
+    let place = id(&app.ask("place_open", json!({ "at": folder(s.dir.path().join("usb")), "passphrase": PASS }))["place"], "id").to_string();
+    app.job("restore_look", json!({ "place": place }));
+    let p = app.planned();
+    let step = pick(&p["steps"], "id", |i| i == "person:keys");
+    assert!(id(step, "detail").contains("from your vault"), "{step:#}");
+    app.job("restore_start", json!({ "hash": p["hash"] }));
+    let task = |app: &App| list(&app.ask("tasks", json!({}))).iter().find(|t| t["kind"] == "key").cloned().unwrap();
+    assert_eq!((id(&task(&app), "state"), task(&app)["buttons"][0]["with"].as_str()), ("open", Some("vault/keys")));
+    app.ask("backup_vault", json!({ "place": place, "password": PASS }));
+    let back = app.ask("keys", json!({}))["back"].clone();
+    assert_eq!(list(&back).len(), pick_all.len());
+    for b in list(&back) {
+        assert_eq!(app.ask("keys_back", json!({ "entry": b["entry"] }))["state"], "here", "{b:#}");
+    }
+    assert_eq!(read(s.new.home().join(".tauri/shop.key")), was);
+    assert_eq!(read(s.new.home().join(".ssh/id_ed25519")), read(s.old.home().join(".ssh/id_ed25519")));
+    assert_eq!(id(&task(&app), "state"), "done", "the task closes itself");
+}

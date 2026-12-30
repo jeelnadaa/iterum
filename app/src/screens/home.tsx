@@ -20,7 +20,7 @@ export function follow(where: string, e?: React.MouseEvent) {
   go(map[where] ?? where, at)
 }
 
-export const taskIcon: Record<string, IconName> = { passwords: 'globe', browser: 'globe', bitlocker: 'key', licence: 'licence', driver: 'chip', wifi: 'wifi', installer: 'app', app: 'app', uninstall: 'bin', default_apps: 'app', scheduled: 'clock', drive: 'disk', sign_in: 'key', own: 'hand' }
+export const taskIcon: Record<string, IconName> = { key: 'key', passwords: 'globe', browser: 'globe', bitlocker: 'key', licence: 'licence', driver: 'chip', wifi: 'wifi', installer: 'app', app: 'app', uninstall: 'bin', default_apps: 'app', scheduled: 'clock', drive: 'disk', sign_in: 'key', own: 'hand' }
 
 // ---- Home ------------------------------------------------------------------------------------
 
@@ -95,6 +95,7 @@ function TaskRow({ t, open, toggle }: { t: Task; open: boolean; toggle: () => vo
   const attach = t.buttons.findIndex((b) => b.does === 'attach')
   const press = (button: number, more: object = {}) => wait(async () => {
     setErr(null)
+    if (t.buttons[button]?.does === 'page') return go(t.buttons[button].with)
     try {
       const r = await ask<any>('task_do', { id: t.id, button, ...more })
       bump()
@@ -136,22 +137,22 @@ function TaskRow({ t, open, toggle }: { t: Task; open: boolean; toggle: () => vo
 // ---- What only this PC has ---------------------------------------------------------------------
 
 function Lost() {
-  const f = useAsk<any>('found'), l = (f.v?.report.lost ?? []) as { id: string; name: string; detail: string; reason: string; bytes: number; accepted: boolean }[], items = new Map<string, Item>((f.v?.items ?? []).map((i: Item) => [i.id, i])), open = l.filter((x) => !x.accepted)
+  const f = useAsk<any>('found'), l = (f.v?.report.lost ?? []) as { id: string; name: string; detail: string; reason: string; bytes: number; accepted: boolean; key: boolean }[], items = new Map<string, Item>((f.v?.items ?? []).map((i: Item) => [i.id, i])), open = l.filter((x) => !x.accepted)
   return (
     <Page title={open.length ? 'Only here.' : 'Nothing is only here.'} kicker={<Crumb to="home/wipe">Is it safe to wipe?</Crumb>} scene={['hand', { pose: open.length ? 'point' : 'up', gesture: 'nod' }]} lead={open.length ? 'No backup has these. A wipe would destroy them.' : 'Everything worth keeping is in a backup, or you said you can lose it.'}
-      foot={open.length > 0 && <><Btn kind="main" icon="backups" onClick={(e) => { void doing('choose', { ids: open.filter((x) => items.has(x.id)).map((x) => x.id), on: true }); go('backups/new/run', e) }}>Take all of them into a backup</Btn></>}>
+      foot={open.length > 0 && <><Btn kind="main" icon="backups" onClick={(e) => { void doing('choose', { ids: open.filter((x) => items.has(x.id) && !x.key).map((x) => x.id), on: true }); go('backups/new/run', e) }}>Take all of them into a backup</Btn></>}>
       {!f.v && (f.err ? <Oops e={f.err}><Btn small {...link('backups/new/scan')}>Look around</Btn></Oops> : <Wait />)}
       <LostRows l={l} items={items} />
     </Page>
   )
 }
-function LostRows({ l, items }: { l: { id: string; name: string; reason: string; bytes: number; accepted: boolean }[]; items: Map<string, Item> }) {
+function LostRows({ l, items }: { l: { id: string; name: string; reason: string; bytes: number; accepted: boolean; key?: boolean }[]; items: Map<string, Item> }) {
   const [n, setN] = useState(60)
   const accept = (id: string, name: string, on: boolean) => void doing('accept', { ids: [id], off: !on }).then(() => { if (on) toast(`You can lose ${name}. It stays in the report.`, { undo: () => accept(id, name, false) }) })
   return <div className="rows">{l.slice(0, n).map((x) => {
     const i = items.get(x.id)
     return <div className={`row ${x.accepted ? 'gone' : ''}`} key={x.id}><span className={`tile ${x.accepted ? '' : 'hot'}`}><Icon n={i ? kindIcon[i.kind] : 'folder'} /></span><span><b>{x.name}</b><small>{x.reason}</small>{i?.location && <small className="mono">{i.location}</small>}</span>
-      <span className="end"><span className="note num">{size(x.bytes)}</span>{!x.accepted && x.id === 'area:app-data' ? <Btn small {...link('pc/found?tab=unsure')}>Look at them</Btn> : !x.accepted && <Btn small kind="main" onClick={() => void act(async () => { if (i && i.location) { await ask('choose', { ids: [x.id], on: true }) } else await ask('add_item', { path: x.name }) }, `${x.name} goes into the next backup.`)}>Back it up</Btn>}<Btn small kind="quiet" pressed={x.accepted} onClick={() => accept(x.id, x.name, !x.accepted)} tip="It leaves this list, but stays in the report">{x.accepted ? 'Accepted' : 'I can lose it'}</Btn></span></div>
+      <span className="end"><span className="note num">{size(x.bytes)}</span>{!x.accepted && x.id === 'area:app-data' ? <Btn small {...link('pc/found?tab=unsure')}>Look at them</Btn> : !x.accepted && x.key ? <Btn small kind="main" {...link('vault/keys')}>See your keys</Btn> : !x.accepted && <Btn small kind="main" onClick={() => void act(async () => { if (i && i.location) { await ask('choose', { ids: [x.id], on: true }) } else await ask('add_item', { path: x.name }) }, `${x.name} goes into the next backup.`)}>Back it up</Btn>}<Btn small kind="quiet" pressed={x.accepted} onClick={() => accept(x.id, x.name, !x.accepted)} tip="It leaves this list, but stays in the report">{x.accepted ? 'Accepted' : 'I can lose it'}</Btn></span></div>
   })}{l.length > n && <div className="more"><Btn small onClick={() => setN(n + 200)}>Show more of {l.length}</Btn></div>}</div>
 }
 

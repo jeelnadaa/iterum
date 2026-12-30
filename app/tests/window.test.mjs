@@ -87,6 +87,19 @@ test('a secret goes into the vault and is only shown when asked', async () => {
   quiet(old)
 })
 
+test('keys are found by what is in them, and go into the vault only on a yes', async () => {
+  const { page } = old, at = (n) => page.locator('.row', { hasText: n }).first()
+  await old.go('vault/keys'); await old.titled('One of a kind.'); await old.shot('keys')
+  await at('shop.key').getByText('For shop-api').waitFor(); await at('id_ed25519').getByText('For build-server').waitFor()
+  await at('id_ed25519').locator('button.plain').click(); await at('id_ed25519').getByText('Hard to replace, has no password').waitFor()
+  const before = (await old.ask('vault_list')).length
+  await old.press(/^Put \d+ keys into the vault$/); await page.getByText('Your vault is only on this PC').waitFor()
+  assert.ok((await old.ask('vault_list')).length > before)
+  const k = await old.ask('keys'); assert.equal(k.here.find((x) => x.name === 'shop.key').state, 'vault'); assert.equal(k.here.find((x) => x.name === 'Sign-in for npm').state, 'nowhere', 'what is made again easily stays out')
+  assert.ok(!(await page.content()).includes(readFileSync(join(pc.dir, 'old/C/Users/sam/.tauri/shop.key'), 'utf8').slice(0, 60)))
+  await old.shot('keys-kept'); quiet(old)
+})
+
 // ---- everything else that can be pressed ----
 
 const said = (app, what) => app.page.locator('.toast', { hasText: what }).first().waitFor()

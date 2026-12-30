@@ -8,9 +8,10 @@ import { Crumb, Empty, Learn, Oops, RowOf, Wait, copy, escape, print, useNewPass
 import { act, bump, confirm, doing, go, link, opened, sentence, toast, unlocked, use, useAsk, useBusy, useParams, useSettings, useUnsaved } from '../store'
 import type { Fault, Secret } from '../types'
 import { ago, base, list, many, when } from '../words'
+import { KeysPage } from './keys'
 import { KeyShown } from './place'
 
-const SubTabs = ({ at }: { at: string }) => <Tabs label="Vault" value={at} set={(v) => go(v === 'list' ? 'vault' : 'vault/' + v)} tabs={[{ v: 'list', t: 'Everything' }, { v: 'add', t: 'Add several' }, { v: 'emergency', t: 'For emergencies' }]} />
+const SubTabs = ({ at }: { at: string }) => <Tabs label="Vault" value={at} set={(v) => go(v === 'list' ? 'vault' : 'vault/' + v)} tabs={[{ v: 'list', t: 'Everything' }, { v: 'keys', t: 'Keys' }, { v: 'add', t: 'Add several' }, { v: 'emergency', t: 'For emergencies' }]} />
 
 // ---- kinds of entries --------------------------------------------------------------------------
 
@@ -111,7 +112,7 @@ function Item({ e, open, toggle, edit, sel, pick }: { e: Secret; open: boolean; 
     <div className={`row entry ${open ? 'sel' : ''}`} style={{ alignItems: 'start' }}>
       <span className={`tile ${open ? 'hot' : ''}`} style={e.colour ? { boxShadow: `inset 0 -4px 0 ${e.colour}` } : undefined}><Icon n={k.icon} /></span>
       <div><button type="button" className="entry-head" aria-expanded={open} onClick={() => { sound.press(); toggle() }}><b>{e.title}</b><small>{k.t}{e.user && `, ${e.user}`}</small></button>
-        {open && <><dl className="secret rise">{e.fields.map((f) => <Value key={f.name + e.changed} e={e} f={f} />)}{e.about && <div><dt>Belongs to</dt><dd>{e.about}</dd></div>}</dl>
+        {open && <><dl className="secret rise">{e.fields.map((f) => <Value key={f.name + e.changed} e={e} f={f} />)}{e.about && !e.about.startsWith('key|') && <div><dt>Belongs to</dt><dd>{e.about}</dd></div>}</dl>
           <div className="line rise"><Btn small icon="note" onClick={edit}>Change</Btn><Btn small kind="quiet" icon="star" pressed={e.favourite} onClick={() => void save(e, {}, { favourite: !e.favourite })}>Favourite</Btn>{e.versions > 0 && <Btn small kind="quiet" icon="clock" pressed={past} onClick={() => setPast(!past)}>{many(e.versions, 'earlier version')}</Btn>}<Btn small kind="quiet" icon="bin" onClick={() => void drop()}>Delete</Btn><Check on={sel} set={pick} label="Print this one" /></div>
           {past && <div className="rows">{old.v?.map((v) => <RowOf key={v.rev} icon="clock" title={v.title} sub={when(v.time)} end={<Btn small onClick={() => void doing('vault_revert', { id: e.id, rev: v.rev }, 'That version is back. The one from before is kept too.')}>Take this one</Btn>} />)}</div>}
           <p className="note">Changed {ago(e.changed)}.</p></>}</div>
@@ -183,7 +184,7 @@ async function paper(l: Secret[]) {
 
 function List() {
   const a = useAsk<Secret[]>('vault_list'), p = useParams(), places = usePlaces(), [q, setQ] = useState(p.get('q') ?? ''), [type, setType] = useState(''), [folder, setFolder] = useState(''), [open, setOpen] = useState(p.get('item') ?? ''), [edit, setEdit] = useState<Draft | 'new' | null>(null), [sel, setSel] = useState<string[]>([])
-  const all = a.v ?? [], t = q.trim().toLowerCase(), l = all.filter((e) => (!type || e.kind === type) && (!folder || e.folder === folder || e.tags.includes(folder)) && (!t || `${e.title} ${e.user} ${e.folder} ${e.tags.join(' ')} ${e.about}`.toLowerCase().includes(t))), n = all.filter((e) => !e.saved).length, folders = [...new Set(all.map((e) => e.folder).filter(Boolean))].sort(), tags = [...new Set(all.flatMap((e) => e.tags))].sort()
+  const all = a.v ?? [], t = q.trim().toLowerCase(), l = all.filter((e) => (!type || e.kind === type) && (!folder || e.folder === folder || e.tags.includes(folder)) && (!t || `${e.title} ${e.user} ${e.folder} ${e.tags.join(' ')} ${e.about.startsWith('key|') ? '' : e.about}`.toLowerCase().includes(t))), n = all.filter((e) => !e.saved).length, folders = [...new Set(all.map((e) => e.folder).filter(Boolean))].sort(), tags = [...new Set(all.flatMap((e) => e.tags))].sort()
   const place = places.v?.find((x) => x.can_write && x.connected), chosen = all.filter((e) => sel.includes(e.id))
   const only = async () => { if (!(await opened(place))) return; void act(() => ask('backup', { place: place!.id, only: 'vault', name: 'Only the vault', check: 'new' }), () => `The vault is being saved to ${place!.name}.`) }
   return (
@@ -277,6 +278,8 @@ function Emergency() {
 
 export function VaultPages({ at }: { at?: string }) {
   const v = use((s) => s.e.vault)
+  // What keys there are is no secret, so this page works with a closed vault, or none.
+  if (at === 'keys') return <KeysPage tabs={<SubTabs at="keys" />} />
   if (!v.exists) return <Create />
   if (!v.open) return <Locked />
   return at === 'add' ? <Add /> : at === 'emergency' ? <Emergency /> : <List />

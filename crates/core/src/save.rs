@@ -260,6 +260,28 @@ pub fn by_item(x: &Manifest, problems: &[Problem]) -> scan::Saved {
     out
 }
 
+/// The files of keys that are in this backup inside an ordinary folder, with a hash of what was saved.
+pub fn filed(repo: &Repo, s: &Snapshot, items: &[Item]) -> Result<crate::keys::Filed> {
+    use crate::machine::{below, starts_with};
+    let mut out = crate::keys::Filed::new();
+    for k in items.iter().filter_map(crate::keys::of).filter(|k| k.thumb.is_empty()) {
+        for p in k.files.iter().map(|f| crate::keys::full(&k.root, f)) {
+            for r in &s.roots {
+                let at = Path::new(&r.original);
+                if !starts_with(&p, at) {
+                    continue;
+                }
+                let rel = if r.single { p.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { below(&p, at).to_string_lossy().replace('\\', "/") };
+                if let Some(h) = repo.find(&r.tree, &rel)?.filter(|n| n.is_saved()).and_then(|n| n.hash) {
+                    out.insert(crate::walk::key(&p), iterum_format::crypto::hex(&h.0));
+                    break;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 // ---- exports ---------------------------------------------------------------------------
 
 fn export_wsl(h: &dyn Hands, i: &mut Item, stage: &Path) -> Result<()> {

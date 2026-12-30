@@ -89,7 +89,7 @@ function Start() {
 // ---- 1. Choose -------------------------------------------------------------------------------
 
 const order = ['driver', 'browser', 'mail', 'keys', 'app', 'my_app', 'tool', 'project', 'folder', 'file', 'saves', 'wsl', 'docker', 'fonts', 'windows', 'settings', 'variables']
-const chosen = (q: Request, items: Item[]) => new Set(q.items ?? items.filter((i) => i.selected && !i.facts?.remember).map((i) => i.id))
+const chosen = (q: Request, items: Item[]) => new Set(q.items ?? items.filter((i) => (i.selected || (i.kind === 'keys' && i.group === 'only')) && !i.facts?.remember).map((i) => i.id))
 
 function Choose() {
   const d = useDraft(), p = useParams(), job = useJob('look'), place = p.get('place') ?? d.about?.place ?? '', snapshot = p.get('snapshot') ?? d.about?.snapshot ?? '', [open, setOpen] = useState(''), [q, setQ] = useState(''), [vault, setVault] = useState(false), [own, setOwn] = useState(false)

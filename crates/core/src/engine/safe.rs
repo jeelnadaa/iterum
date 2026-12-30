@@ -2,7 +2,8 @@
 
 use super::keep::long_enough;
 use super::*;
-use crate::hello;
+use crate::keybox::{How, Keybox};
+use crate::{hello, keys};
 use crate::passwords::Desk;
 use crate::vault::{self, Draft, Pasted};
 use iterum_format::shares;
@@ -73,6 +74,26 @@ impl Engine {
                 self.vault.prove(&a.s("old")?)?;
                 self.vault.set_password(&new, self.cost())?;
                 NOTHING
+            }
+            // ---- keys
+            "keys" => self.keys(a),
+            "keys_keep" => {
+                let (ids, seen) = (a.get::<HashSet<String>>("ids")?, self.seen(a)?);
+                let l: Vec<&Item> = seen.scan.items.iter().filter(|i| ids.contains(&i.id)).collect();
+                let r = self.keybox(&seen.machine).keep(&l)?;
+                let bad: Vec<Value> = r.iter().filter_map(|(id, e)| Some(json!({ "id": id, "name": l.iter().find(|i| i.id == *id)?.name, "error": e.as_ref()? }))).collect();
+                out(json!({ "kept": r.len() - bad.len(), "failed": bad }))
+            }
+            "keys_back" => {
+                let m = self.m();
+                let b = self.keybox(&m).put_back(&a.s("entry")?, a.opt::<PathBuf>("to")?.as_deref(), a.or::<How>("how")?)?;
+                // The task of a restore is done when nothing that matters is missing any more.
+                if !self.keybox(&m).list()?.iter().any(|x| x.state != "here" && x.weight != keys::Weight::Easy) {
+                    for t in tasks::open(&self.db)?.iter().filter(|t| t.kind == "key") {
+                        tasks::set(&self.db, &t.id, "done", None)?;
+                    }
+                }
+                out(b)
             }
             // ---- the sheet of paper
             "recovery_show" => {
@@ -239,6 +260,21 @@ impl Engine {
             _ => Err(Error::new(Code::Unknown, "\0")),
         })();
         Some(r).filter(|r| !r.as_ref().is_err_and(|e| e.message == "\0"))
+    }
+
+    fn keybox<'a>(&'a self, m: &'a Machine) -> Keybox<'a> {
+        Keybox { m, db: &self.db, data: &self.data, vault: &self.vault }
+    }
+    /// Every key on this PC with where it is safe, and every key in the vault with where it belongs.
+    fn keys(&self, a: &Args) -> Result<Value> {
+        let seen = self.seen(a).ok();
+        let states = match &seen {
+            Some(s) => self.key_states(&s.scan, None)?,
+            None => HashMap::new(),
+        };
+        let here: Vec<Value> = seen.iter().flat_map(|s| &s.scan.items).filter_map(|i| Some(json!({ "id": i.id, "name": i.name, "at": i.location, "bytes": i.bytes, "changed": i.last_used, "why": i.why, "key": keys::of(i)?, "state": states.get(&i.id)? }))).collect();
+        let back = if self.vault.is_open() { Some(self.keybox(&self.m()).list()?) } else { None };
+        out(json!({ "scanned": seen.map(|s| s.scan.time), "vault": self.vault_state()?, "here": here, "back": back }))
     }
 
     /// Typed as the code itself, or as enough of its parts.

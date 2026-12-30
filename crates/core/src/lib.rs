@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod apps;
 pub mod backup;
+pub mod certs;
 pub mod db;
 pub mod engine;
 pub mod env;
@@ -19,6 +20,8 @@ pub mod hive;
 pub mod install;
 pub mod machine;
 pub mod items;
+pub mod keybox;
+pub mod keys;
 pub mod look;
 pub mod own;
 pub mod packages;

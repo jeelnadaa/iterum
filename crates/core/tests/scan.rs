@@ -57,8 +57,9 @@ fn every_planted_thing_is_found() {
     check("Unrecognised tool: zz.exe", Group::Unsure, Return::None, false);
     check("node_modules, 1 folder", Group::Junk, Return::Auto, false);
     // Keys are named, and offered to the vault instead of the ordinary backup.
-    let k = by(&s, "SSH key “id_ed25519”");
-    assert!(!k.selected && k.parts.is_empty() && k.limits[0].text.contains("vault"));
+    let k = by(&s, "id_ed25519");
+    assert!(by(&s, "shop.key").why.iter().any(|w| w.contains("shop-api")) && by(&s, "Sign-in for npm").group == Group::Again);
+    assert!(!k.selected && k.parts.is_empty() && k.detail == "SSH key" && k.group == Group::Only);
 
     assert!(by(&s, "shop-api").why.iter().any(|w| w.contains(".env")) && by(&s, "shop-api").why.iter().any(|w| w.contains("committed")));
     assert!(by(&s, "quick").source.id == "example/quick" && by(&s, "quick").source.release == "v2.0");
@@ -151,18 +152,18 @@ fn coverage_puts_everything_in_one_group_and_names_what_would_be_lost() {
     let pc = Pc::seeded(d.path());
     let s = look(&pc, &Options::default());
     let all = |_: &str| true;
-    let before = scan::coverage(&s, &HashMap::new(), &all, &HashSet::new());
+    let before = scan::coverage(&s, &HashMap::new(), &HashMap::new(), &all, &HashSet::new());
     assert_eq!(before.rows.iter().map(|r| &r.id).collect::<HashSet<_>>().len(), before.rows.len());
     assert!(before.lost.iter().any(|r| r.name == "Documents"));
     // After a backup of everything selected only the undecided and the left-out remain.
     let saved: scan::Saved = s.items.iter().filter(|i| i.selected).map(|i| (i.id.clone(), vec![])).collect();
-    let after = scan::coverage(&s, &saved, &all, &HashSet::new());
+    let after = scan::coverage(&s, &saved, &HashMap::new(), &all, &HashSet::new());
     let lost: Vec<&str> = after.lost.iter().map(|r| r.name.as_str()).collect();
-    assert!(!lost.contains(&"Documents") && lost.contains(&"xfer") && lost.contains(&"SSH key “id_ed25519”"), "{lost:?}");
+    assert!(!lost.contains(&"Documents") && lost.contains(&"xfer") && lost.contains(&"id_ed25519"), "{lost:?}");
     assert!(after.rows.iter().any(|r| r.name.ends_with("robin") && r.state == Coverage::NotChecked && r.lost), "{:#?}", after.rows.iter().map(|r| &r.name).collect::<Vec<_>>());
     // A drive that stays loses nothing.
-    let c_only = scan::coverage(&s, &HashMap::new(), &|l| l == "C:", &HashSet::new());
+    let c_only = scan::coverage(&s, &HashMap::new(), &HashMap::new(), &|l| l == "C:", &HashSet::new());
     assert!(!c_only.lost.iter().any(|r| r.name == "Photos") && c_only.lost.iter().any(|r| r.name == "RAW"));
     let ok: HashSet<String> = after.lost.iter().map(|r| r.id.clone()).collect();
-    assert!(scan::coverage(&s, &saved, &all, &ok).lost.is_empty());
+    assert!(scan::coverage(&s, &saved, &HashMap::new(), &all, &ok).lost.is_empty());
 }

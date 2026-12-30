@@ -33,6 +33,27 @@ pub fn git(d: &Path, a: &[&str]) {
     assert!(o.status.success(), "{a:?}: {}", String::from_utf8_lossy(&o.stderr));
 }
 
+fn base64(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let one = |c: &[u8]| {
+        let n = (0..3).fold(0u32, |n, i| n << 8 | *c.get(i).unwrap_or(&0) as u32);
+        (0..4).map(|i| if i <= c.len() { A[(n >> (18 - 6 * i)) as usize & 63] as char } else { '=' }).collect::<String>()
+    };
+    b.chunks(3).map(one).collect()
+}
+/// Shaped like the real ones and worth nothing. Built here, so no file of the project looks like a key.
+pub fn ssh_key() -> (String, String) {
+    let part = |b: &[u8]| [&(b.len() as u32).to_be_bytes()[..], b].concat();
+    let public = [part(b"ssh-ed25519"), part(&[7; 32])].concat();
+    let body = [&b"openssh-key-v1\0"[..], &part(b"none"), &part(b"none"), &part(b""), &1u32.to_be_bytes(), &part(&public), &part(&[9; 40])].concat();
+    let w = ["PRIVATE", "KEY"].join(" ");
+    (format!("-----BEGIN OPENSSH {w}-----\n{}\n-----END OPENSSH {w}-----\n", base64(&body)), format!("ssh-ed25519 {}\n", base64(&public)))
+}
+pub fn update_key() -> (String, String) {
+    let half = |note: &str, b: Vec<u8>| base64(format!("untrusted comment: {note}\n{}\n", base64(&b)).as_bytes());
+    (half("rsign encrypted secret key", [&b"EdSc"[..], &[5; 154]].concat()), half("minisign public key", [&b"Ed"[..], &[3; 40]].concat()))
+}
+
 impl Pc {
     /// Nothing but a user, folders and an empty registry.
     pub fn empty(root: &Path, user: &str) -> Self {
@@ -157,7 +178,16 @@ impl Pc {
         // Things people forget.
         put(home.join("Saved Games/Tiny Farm/slot1.sav"), "save");
         put(home.join("AppData/LocalLow/Example Studio/Moon/saves/1.dat"), "save");
-        put(home.join(".ssh/id_ed25519"), "-----BEGIN OPENSSH PRIVATE KEY-----\nmade up\n");
+        let (key, public) = ssh_key();
+        put(home.join(".ssh/id_ed25519"), key);
+        put(home.join(".ssh/id_ed25519.pub"), public);
+        put(home.join(".ssh/config"), "Host build-server\n  HostName 192.0.2.7\n  IdentityFile ~/.ssh/id_ed25519\n");
+        put(home.join(".npmrc"), "//registry.npmjs.org/:_authToken=made-up");
+        // Signs the updates of a project. The project names the public half.
+        let (key, public) = update_key();
+        put(d.join("Projects/shop-api/desktop/tauri.conf.json"), format!(r#"{{"plugins":{{"updater":{{"pubkey":"{public}"}}}}}}"#));
+        put(home.join(".tauri/shop.key"), key);
+        put(home.join(".tauri/shop.key.pub"), public);
         put(home.join(".ssh/known_hosts"), "host");
         put(local.join("Packages/Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe/LocalState/plum.sqlite"), "notes");
         put(local.join("Packages/Microsoft.WindowsNotepad_8wekyb3d8bbwe/LocalState/TabState/a1.bin"), b"NP\0\0rest of an unsaved tab");

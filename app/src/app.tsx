@@ -78,6 +78,7 @@ const pages: Hit[] = [
   { id: 'a5', icon: 'usb', name: 'Make a Reset USB', sub: 'Iterum, the backup and the instructions on one stick', run: () => go('backups/usb') },
   { id: 'a6', icon: 'retry', name: 'Get files off an old Windows drive', sub: 'Restore, Rescue', run: () => go('restore/rescue') },
   { id: 'a7', icon: 'undo', name: 'Undo a restore', sub: 'Activity, Undo', run: () => go('activity/undo') },
+  { id: 'a8k', icon: 'key', name: 'Private keys', sub: 'Notes & Vault, Keys', run: () => go('vault/keys') },
   { id: 'a8', icon: 'key', name: 'Recovery key and people you trust', sub: 'Notes & Vault, For emergencies', run: () => go('vault/emergency') },
   { id: 'a9', icon: 'eye', name: 'Find where an app keeps its settings', sub: 'My PC, Watch mode', run: () => go('pc/watch') },
   ...nav.map((n): Hit => ({ id: 'nav' + n.v, icon: n.icon, name: n.t, sub: n.tip, run: () => go(n.v) })),

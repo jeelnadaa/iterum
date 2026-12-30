@@ -227,12 +227,12 @@ fn notable(l: &str, len: u64) -> Option<&'static str> {
         "kdbx" | "kdb" => "passwords",
         "pst" => "mail",
         "vhdx" | "vhd" | "vmdk" | "vdi" | "qcow2" if len > 1 << 20 => "disk",
-        "ppk" | "pem" | "pfx" | "p12" | "keystore" | "jks" => "key",
         "ovpn" => "vpn",
         "lic" if len < 1 << 20 => "licence",
         "lrcat" => "catalogue",
         "gguf" | "safetensors" if len > 100 << 20 => "model",
         _ if l == "manifest.plist" || l == "manifest.mbdb" => "phone",
+        _ if crate::keys::may_be_key(l, len) => "key",
         _ => return None,
     })
 }

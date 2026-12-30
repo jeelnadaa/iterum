@@ -256,6 +256,7 @@ pub fn make(x: &Input, r: &Request) -> Result<Plan> {
     k.windows(&list);
     k.variables(&list);
     k.people(&list);
+    k.keys();
     k.essentials(&list);
     k.order();
     k.conflicts()?;
@@ -715,6 +716,18 @@ impl Maker<'_> {
         }
     }
 
+    /// Keys are never chosen for a restore: they come out of the vault, all from one page.
+    fn keys(&mut self) {
+        let l: Vec<(&Item, crate::keys::Key)> = self.x.manifest.items.iter().filter_map(|i| Some((i, crate::keys::of(i)?))).filter(|(_, k)| k.weight != crate::keys::Weight::Easy && k.stuck.is_empty()).collect();
+        // Somebody who picks a few things by hand picks keys as well, or not.
+        let Some((first, _)) = l.first().filter(|_| self.r.items.as_ref().is_none_or(|s| l.iter().any(|(i, _)| s.contains(&i.id)))) else { return };
+        let names: Vec<&str> = l.iter().map(|(i, _)| i.name.as_str()).collect();
+        let first = Item { name: "Your keys".into(), ..(*first).clone() };
+        let facts = json!({ "names": names, "vault": self.x.snapshot.records.contains_key("vault") });
+        let st = self.step("person:keys".into(), &first, person("key", facts), Undo::E);
+        (st.help, st.detail) = (3, format!("{} from your vault", count(l.len() as u64, "key", "keys")));
+    }
+
     /// Work that ends in a task for the person.
     fn people(&mut self, list: &[&Item]) {
         for i in list {
@@ -728,7 +741,7 @@ impl Maker<'_> {
                 "core.windows.defaults" => Some(task("defaults", "Windows wants you to choose these yourself", i.facts.clone())),
                 "core.windows.wifi" => Some(task("wifi", "Type the passwords when you connect", json!({ "networks": i.facts["networks"].as_array().into_iter().flatten().map(|n| n["name"].clone()).collect::<Vec<_>>() }))),
                 "core.task" => Some(task("scheduled_task", "It runs by itself, so you decide", i.facts.clone())),
-                "core.key" => Some(task("key", "The key is only here if you put it in your vault", json!({ "path": i.location }))),
+                "core.key" => None, // All of them together, below.
                 _ if matches!(i.kind, Kind::App | Kind::Tool | Kind::MyApp) && !has_install && self.at(i).is_empty() => Some(task("install", "Install it yourself", json!({ "name": i.name, "version": i.version, "publisher": i.publisher, "url": i.source.url }))),
                 _ if matches!(i.kind, Kind::App | Kind::Tool) && i.limits.iter().any(|l| l.code == Some(Code::LicenseRequired)) => Some(task("licence", "Enter its licence again", json!({ "name": i.name }))),
                 _ if matches!(i.kind, Kind::App | Kind::Tool) && i.limits.iter().any(|l| l.code == Some(Code::SessionNotPortable)) => Some(task("sign_in", "Sign in again", json!({ "name": i.name }))),

@@ -143,6 +143,8 @@ pub struct Facts<'a> {
     /// Things found since the last backup.
     pub newer: u64,
     pub vault_unsaved: bool,
+    /// Private keys that matter and are nowhere else.
+    pub lone_keys: u64,
     /// Drives that report a problem, by name.
     pub sick: Vec<String>,
 }
@@ -184,6 +186,9 @@ pub fn warnings(f: &Facts, w: &Warn, later: &BTreeMap<String, i64>) -> Vec<Warni
     }
     if f.newer > 0 {
         add("newer", false, format!("{} not in your backup", count(f.newer, "new thing is", "new things are")), "Iterum found them after your last backup.".into(), "Some new things are not in your backup.", go("Look at them", "pc/new"));
+    }
+    if f.lone_keys > 0 {
+        add("keys", false, format!("{} only on this PC", count(f.lone_keys, "key exists", "keys exist")), "They sign, open or log in to something, and nobody can make the same ones again. Your vault can hold them.".into(), "Some of your keys exist only on this PC.", go("See your keys", "vault/keys"));
     }
     if f.vault_unsaved {
         add("vault", false, "Your vault changed after the last backup".into(), "The changes exist only on this PC.".into(), "Your vault changed after the last backup.", go("Back up now", "backups/create"));
@@ -278,8 +283,8 @@ mod tests {
         assert_eq!(ids(&Facts { now: MONDAY + 40 * DAY, ..f(two) }, &Warn { off: vec!["old".into()], ..Default::default() }, &l), [""; 0]);
         assert_eq!(ids(&Facts { now: MONDAY + 40 * DAY, ..f(two) }, &w, &[("old".to_string(), MONDAY + 41 * DAY)].into()), [""; 0]);
         let s = [Schedule { place: "a".into(), on: true, last_error: "The drive was full.".into(), ..Default::default() }];
-        let x = warnings(&Facts { schedules: &s, room: [("b".to_string(), (1, 1000))].into(), sick: vec!["Old Disk".into()], vault_unsaved: true, newer: 3, ..f(two) }, &w, &l);
-        assert_eq!(x.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["schedule", "disk", "newer", "vault", "full"]);
+        let x = warnings(&Facts { schedules: &s, room: [("b".to_string(), (1, 1000))].into(), sick: vec!["Old Disk".into()], vault_unsaved: true, lone_keys: 2, newer: 3, ..f(two) }, &w, &l);
+        assert_eq!(x.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["schedule", "disk", "newer", "keys", "vault", "full"]);
         assert!(x.iter().all(|w| !w.brief.contains("Stick") && !w.brief.contains("Old Disk")), "notifications name nothing private");
     }
 }
