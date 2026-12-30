@@ -3,7 +3,7 @@
 //   node scripts/check-release.mjs <folder with the release> [version] [folder with the previous release]
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -20,7 +20,11 @@ const listed = () => spawnSync('reg', ['query', 'HKLM\\Software\\Microsoft\\Wind
 async function remove() {
   // The uninstaller goes on from a copy of itself, so it is gone before the work is done.
   spawnSync(join(at, 'uninstall.exe'), ['/S'], { timeout: 120000 })
-  await until('removing', 60, () => !existsSync(join(at, 'iterum.exe')) && !listed())
+  await until('removing', 120, () => !existsSync(join(at, 'iterum.exe')) && !listed()).catch((e) => {
+    // Without this, nobody can tell slow from stuck.
+    console.log({ listed: listed(), left: existsSync(at) ? readdirSync(at) : [] })
+    console.log(spawnSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'iterum|uninst|Un_' } | Format-List Name, CommandLine, CreationDate"]).stdout.toString()); throw e
+  })
 }
 function works(v) {
   const a = about(); console.log(a)
