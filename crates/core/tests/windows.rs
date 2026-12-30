@@ -303,6 +303,8 @@ fn keys_open_what_they_opened_before() {
         ours.push(by(&|k| k["key"]["sort"] == "gpg"));
         assert!(ours[3]["name"].as_str().unwrap().contains("sam@example.com"), "{:#}", ours[3]);
     }
+    // The scan of a slow PC takes longer than the five minutes after which the vault locks itself.
+    app.ask("vault_unlock", json!({ "password": PASS }));
     let r = app.ask("keys_keep", json!({ "ids": ours.iter().map(|k| &k["id"]).collect::<Vec<_>>() }));
     assert_eq!((r["kept"].as_u64(), r["failed"].as_array().unwrap().len()), (Some(ours.len() as u64), 0), "{r:#}");
 
