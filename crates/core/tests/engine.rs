@@ -659,3 +659,33 @@ fn keys_are_found_kept_missed_and_put_back() {
     assert_eq!(read(s.new.home().join(".ssh/id_ed25519")), read(s.old.home().join(".ssh/id_ed25519")));
     assert_eq!(id(&task(&app), "state"), "done", "the task closes itself");
 }
+
+#[test]
+fn files_that_get_encrypted_raise_an_alarm_and_nothing_is_cleaned_up() {
+    let s = setup();
+    let photo = |n: usize| s.old.home().join(format!("Documents/Photos/{n}.jpg"));
+    for n in 0..30 {
+        put(photo(n), [&b"\xFF\xD8\xFF\xE0"[..], &[n as u8; 300]].concat());
+    }
+    let (app, place, _) = first_day(&s);
+    let good = app.job("backup", json!({ "place": place }))["snapshot"].clone();
+    assert!(app.ask("alarm", json!({})).is_null());
+    for n in 0..30 {
+        put(photo(n), [n as u8 ^ 0x5A; 300]);
+    }
+    for _ in 0..2 {
+        app.job("scan", json!({}));
+        assert_eq!(app.job("backup", json!({ "place": place }))["much_changed"], true);
+        put(photo(1), [0x33; 300]);
+    }
+    let a = app.ask("alarm", json!({}));
+    assert_eq!([&a["kind"], &a["before"], &a["pinned"]], [&json!("ruined"), &good, &json!(true)], "{a:#}");
+    let pinned = |app: &App| list(&app.ask("backups", json!({}))["backups"]).iter().filter(|b| b["pinned"] == true).map(|b| b["id"].clone()).collect::<Vec<_>>();
+    assert_eq!(pinned(&app), [good]);
+    let w = app.ask("warnings", json!({}));
+    assert!(w[0]["id"] == "much" && w[0]["bad"] == true && id(&w[0], "title").contains("encrypting"), "{w:#}");
+    assert_eq!(app.no("cleanup", json!({ "place": place })).code, Code::PolicyBlocked);
+    app.ask("alarm_over", json!({}));
+    assert!(app.ask("alarm", json!({})).is_null() && pinned(&app).is_empty());
+    app.job("cleanup", json!({ "place": place }));
+}

@@ -462,7 +462,7 @@ impl Runner<'_> {
         if plan.restore_point && rows(self.db, run)?.iter().all(|r| r.tries == 0) {
             // A last resort only, so the restore goes on without it.
             let ok = self.hands.admin(&Op::RestorePoint);
-            self.db.note("restore", &ok.map_or_else(|e| format!("no Windows restore point: {}", e.message), |_| "made a Windows restore point".into()), true);
+            self.db.note("restore", &ok.map_or_else(|e| format!("no Windows restore point: {}", e.message), |v| if v["made"] == true { "made a Windows restore point".into() } else { format!("Windows made its last restore point at {} and makes no second one within a day", v["earlier"].as_str().unwrap_or("")) }), true);
         }
         let mut told = summary(self.db, run)?.essentials;
         loop {

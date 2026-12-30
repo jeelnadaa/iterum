@@ -62,6 +62,19 @@ fn a_backup_and_a_restore_without_a_window() {
     let (code, out, _) = old.cli(&["reset-check"], "");
     assert!(code == 1 && out.contains("Do not reset this PC yet."), "nobody confirmed the drives: {out}");
 
+    // A key that is only here. Built from two halves, so that nothing here looks like a real one.
+    let pem = format!("-----BEGIN {0}-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END {0}-----\n", ["PRIVATE", "KEY"].join(" "));
+    put(old.m.profile().join("Documents/server.pem"), &pem);
+    old.ok(&["scan"], "");
+    let (code, out, err) = old.cli(&["keys"], "");
+    assert!(code == 1 && out.contains("server.pem") && out.contains("1 would be lost"), "{out} {err}");
+    old.ok(&["call", "vault_create", &format!(r#"{{"password":"{PASS}"}}"#)], "");
+    assert!(old.ok(&["keys", "keep"], &format!("{PASS}\n")).contains("1 of 1 are in the vault"));
+    assert_eq!(old.cli(&["keys"], "").0, 0);
+    fs::remove_file(old.m.profile().join("Documents/server.pem")).unwrap();
+    assert!(old.ok(&["keys", "back"], &format!("{PASS}\n")).contains("server.pem is back"));
+    assert_eq!(fs::read_to_string(old.m.profile().join("Documents/server.pem")).unwrap(), pem);
+
     // Two at once would work on the same records.
     let hold = iterum_core::engine::Engine::open(&old.root.join("data"), std::sync::Arc::new(Nothing(old.m.clone())), Box::new(|_, _| {})).unwrap();
     let (code, _, err) = old.cli(&["places"], "");

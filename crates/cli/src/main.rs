@@ -27,6 +27,9 @@ const HELP: &str = "Iterum without a window.
   iterum-cli undo <run> [--yes]            takes a restore back
   iterum-cli health                        checks this PC
   iterum-cli reset-check                   is it safe to reset this PC?
+  iterum-cli keys                          private keys on this PC, and which are only here
+  iterum-cli keys keep                     puts the ones that can't be made again into the vault
+  iterum-cli keys back                     puts the vault's keys back where they belong
   iterum-cli tasks                         what only you can do
   iterum-cli call <command> [JSON]         anything the app itself can ask for
 
@@ -74,7 +77,7 @@ fn run(a: &mut Vec<String>) -> Result<i32> {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return Ok(0);
     }
-    let known = ["scan", "found", "places", "add", "backup", "backups", "verify", "restore", "runs", "report", "undo", "health", "reset-check", "tasks", "call"];
+    let known = ["scan", "found", "places", "add", "backup", "backups", "verify", "restore", "runs", "report", "undo", "health", "reset-check", "keys", "tasks", "call"];
     if !known.contains(&what.as_str()) {
         return Err(Error::new(Code::Unknown, format!("There is no command “{what}”.\n\n{HELP}")));
     }
@@ -133,6 +136,63 @@ impl App {
                 let _ = io::stderr().flush();
             }
             std::thread::sleep(Duration::from_millis(150));
+        }
+    }
+    fn keys(&self, what: Option<&str>) -> Result<i32> {
+        let open = || -> Result<()> {
+            if self.ask("state", json!({}))?["vault"]["open"] != true {
+                self.ask("vault_unlock", json!({ "password": Self::secret("Vault password:")? }))?;
+            }
+            Ok(())
+        };
+        let lone = |v: &Value| list(&v["here"]).filter(|k| k["key"]["weight"] != "easy" && matches!(s(k, "state"), "nowhere" | "changed")).cloned().collect::<Vec<_>>();
+        let print = |v: &Value, f: &dyn Fn(&Value)| if self.json { println!("{v:#}") } else { f(v) };
+        match what {
+            None => {
+                let v = self.ask("keys", json!({}))?;
+                print(&v, &|v| {
+                    for k in list(&v["here"]) {
+                        println!("{:<8} {}, {}", s(k, "state"), s(k, "name"), s(&k["key"], "what"));
+                    }
+                    match lone(v).len() {
+                        0 => println!("None of them would be lost."),
+                        n => println!("{n} would be lost with this PC. Save them with: iterum-cli keys keep"),
+                    }
+                });
+                Ok(i32::from(!lone(&v).is_empty()))
+            }
+            Some("keep") => {
+                let l = lone(&self.ask("keys", json!({}))?);
+                if l.is_empty() {
+                    println!("There is nothing to save.");
+                    return Ok(0);
+                }
+                open()?;
+                let r = self.ask("keys_keep", json!({ "ids": l.iter().map(|k| &k["id"]).collect::<Vec<_>>() }))?;
+                print(&r, &|r| {
+                    println!("{} of {} are in the vault. The next backup takes them along.", n(&r["kept"]), l.len());
+                    list(&r["failed"]).for_each(|f| println!("{}: {}", s(f, "name"), s(&f["error"], "message")));
+                });
+                Ok(i32::from(list(&r["failed"]).next().is_some()))
+            }
+            Some("back") => {
+                open()?;
+                let v = self.ask("keys", json!({}))?;
+                let (mut done, mut left) = (vec![], 0);
+                for b in list(&v["back"]).filter(|b| b["state"] != "here") {
+                    match self.ask("keys_back", json!({ "entry": b["entry"] })) {
+                        Ok(r) if r["state"] == "here" => println!("{} is back in {}", s(b, "title"), s(&r, "to")),
+                        Ok(_) => (left += 1, println!("{}: another one is there already. Decide that in the app.", s(b, "title"))).0,
+                        Err(e) => (left += 1, println!("{}: {}", s(b, "title"), e.message)).0,
+                    }
+                    done.push(b["entry"].clone());
+                }
+                if done.is_empty() {
+                    println!("Every key of the vault is here already.");
+                }
+                Ok(if left > 0 { 3 } else { 0 })
+            }
+            Some(_) => Err(Error::new(Code::Unknown, "Say “keys”, “keys keep” or “keys back”")),
         }
     }
     fn secret(q: &str) -> Result<String> {
@@ -280,6 +340,7 @@ impl App {
                 });
                 return Ok(i32::from(s(&v, "result") == "not_ready"));
             }
+            "keys" => return self.keys(second.or(arg).as_deref()),
             "tasks" => print(&self.ask("tasks", json!({}))?, &|v| {
                 for t in list(v).filter(|t| s(t, "state") == "open") {
                     println!("{}\n  {}", s(t, "title"), s(t, "why"));

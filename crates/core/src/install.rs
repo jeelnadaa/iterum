@@ -312,6 +312,14 @@ pub struct Present {
 }
 /// Looks for what an item describes. Tools are found by their own files, apps by their entry.
 pub fn present(m: &Machine, h: &dyn Hands, i: &Item, policy: Policy) -> Option<Present> {
+    let lib = |id: &str| m.folder("program_data").map(|d| d.join("chocolatey").join(id));
+    if i.id == apps::CHOCOLATEY {
+        return lib(r"bin\choco.exe").filter(|p| p.is_file()).map(|exe| Present { location: exe.parent().unwrap_or(&exe).into(), exe, ..Default::default() });
+    }
+    if i.id == apps::SCOOP {
+        let at = m.profile().join(r"scoop\apps\scoop\current");
+        return at.exists().then(|| Present { location: at, ..Default::default() });
+    }
     if let Some(t) = tools::tool(i.fact("tool")) {
         let line = tools::line_of(t, &i.version);
         let mut all = tools::find_one(m, t);
@@ -333,6 +341,10 @@ pub fn present(m: &Machine, h: &dyn Hands, i: &Item, policy: Policy) -> Option<P
     if i.source.kind == "scoop" {
         let d = m.profile().join("scoop").join("apps").join(i.source.id.rsplit('/').next()?).join("current");
         return d.exists().then(|| Present { location: d, version: i.version.clone(), ..Default::default() });
+    }
+    if i.source.kind == "choco" {
+        let p = apps::chocolatey(m).into_iter().find(|p| p.id.eq_ignore_ascii_case(&i.source.id))?;
+        return Some(Present { location: lib("lib")?.join(&p.id), version: p.version, ..Default::default() });
     }
     // Portable packages and Store apps have no entry; WinGet knows them.
     if m.live && matches!(i.source.kind.as_str(), "winget" | "store") {

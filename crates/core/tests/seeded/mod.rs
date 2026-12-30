@@ -193,6 +193,14 @@ impl Pc {
         put(local.join("Packages/Microsoft.WindowsNotepad_8wekyb3d8bbwe/LocalState/TabState/a1.bin"), b"NP\0\0rest of an unsaved tab");
         put(local.join("Microsoft/Windows/Fonts/Hand.ttf"), "font");
         put(home.join("Documents/Outlook Files/old.pst"), "mail");
+        // Two tools without an entry in Windows: one from Chocolatey, one from Scoop.
+        for (id, more) in [("hexyl", ""), ("hexyl.portable", ""), ("chocolatey", ""), ("KB2919355", "")] {
+            put(c.join(format!("ProgramData/chocolatey/lib/{id}/{id}.nuspec")), format!("<package><metadata><id>{id}</id><title>{id}{more}</title><version>0.17.0</version></metadata></package>"));
+        }
+        put(c.join("ProgramData/chocolatey/bin/choco.exe"), "MZ");
+        put(home.join("scoop/apps/bat/current/manifest.json"), r#"{"version":"0.26.1","homepage":"https://github.com/sharkdp/bat"}"#);
+        put(home.join("scoop/apps/bat/current/install.json"), r#"{"bucket":"main","architecture":"64bit"}"#);
+        put(home.join("scoop/apps/scoop/current/manifest.json"), "{}");
         let wsl = pc.key(r"User\Software\Microsoft\Windows\CurrentVersion\Lxss\{1}");
         wsl.set_value("DistributionName", &"Ubuntu").unwrap();
         wsl.set_value("BasePath", &local.join("wsl/ubuntu").to_str().unwrap()).unwrap();

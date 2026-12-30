@@ -465,8 +465,11 @@ impl Maker<'_> {
             let title = match package.by.as_str() { "winget" => "WinGet", "store" => "Microsoft Store", "choco" => "Chocolatey", _ => "Scoop" };
             let detail = format!("{} from {title}{}", package.version.as_deref().map_or("Newest version".into(), |v| format!("Version {v}")), package.folder.as_ref().map(|f| format!(", to {}", f.display())).unwrap_or_default());
             let admin = package.machine && package.by != "scoop" && package.by != "store";
+            // Chocolatey and Scoop themselves come first, when they are missing.
+            let from = match package.by.as_str() { "choco" => crate::apps::CHOCOLATEY, "scoop" => crate::apps::SCOOP, _ => "" };
+            let needs = if list.iter().any(|o| o.id == from) && !self.x.present.contains_key(from) { vec![format!("{}:{from}", if from == crate::apps::SCOOP { "person" } else { "install" })] } else { vec![] };
             let st = self.step(id.clone(), i, Action::Install { package, policy }, Undo::B);
-            (st.admin, st.detail, st.bytes, st.notes) = (admin, detail, i.bytes, notes);
+            (st.admin, st.detail, st.bytes, st.notes, st.needs) = (admin, detail, i.bytes, notes, needs);
             self.installs.insert(i.id.clone(), id);
         }
     }

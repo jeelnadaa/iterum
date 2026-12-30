@@ -308,36 +308,73 @@ fn export_volume(h: &dyn Hands, i: &mut Item, stage: &Path) -> Result<()> {
     i.parts = vec![exported("volume", i, &to)];
     Ok(())
 }
-/// A container that holds a volume but is never started, and what is done with it.
-fn with_volume(h: &dyn Hands, volume: &str, mode: &str, f: impl FnOnce(&str) -> Vec<String>) -> Result<()> {
-    let ok = !volume.is_empty() && volume.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) && !volume.starts_with(['-', '.']);
-    if !ok {
-        return Err(Error::new(Code::FormatUnsupported, "this volume has no usable name"));
+/// The volume packed by Linux itself: only that keeps owners and permissions, and a database starts with nothing less.
+const PACKED: &str = ".iterum-volume.tar";
+
+struct Docker<'a>(&'a dyn Hands);
+impl Docker<'_> {
+    fn run(&self, a: &[&str], secs: u64) -> Result<crate::win::Ran> {
+        self.0.run("docker", &text(a), None, Duration::from_secs(secs))
     }
-    let docker = |a: Vec<String>, secs| h.run("docker", &a, None, Duration::from_secs(secs));
-    let mut image = docker(text(&["image", "ls", "-q"]), 60)?.out.lines().next().unwrap_or("").trim().to_string();
-    if image.is_empty() {
-        // Tiny, and only used to open the volume.
-        if !docker(text(&["pull", "--quiet", "busybox"]), 600)?.ok() {
-            return Err(Error::new(Code::ExportUnavailable, "Docker has no image to open the volume with"));
+    /// A small image with `tar` in it, fetched when there is none.
+    fn tools(&self) -> Result<Option<&'static str>> {
+        for i in ["busybox", "alpine"] {
+            if self.run(&["image", "inspect", "--format", "{{.Os}}", i], 60)?.out.trim() == "linux" {
+                return Ok(Some(i));
+            }
         }
-        image = "busybox".into();
+        Ok(self.run(&["pull", "--quiet", "busybox"], 600)?.ok().then_some("busybox"))
     }
-    let c = docker(text(&["create", "-v", &format!("{volume}:/iterum{mode}"), &image, "true"]), 120)?;
-    let id = c.out.trim().to_string();
-    if !c.ok() || id.is_empty() {
-        return Err(Error::new(Code::ExportUnavailable, "Docker could not open the volume"));
+    /// Makes a container that holds the volume, lets `f` work with it and takes it away again.
+    fn with(&self, volume: &str, mode: &str, image: &str, command: &[&str], f: impl FnOnce(&str) -> Result<()>) -> Result<()> {
+        let mount = format!("{volume}:/iterum{mode}");
+        let c = self.run(&[&["create", "-v", &mount, image], command].concat(), 120)?;
+        let id = c.out.trim().lines().last().unwrap_or("").to_string();
+        if !c.ok() || id.is_empty() {
+            return Err(Error::new(Code::ExportUnavailable, "Docker could not open the volume"));
+        }
+        let r = f(&id);
+        let _ = self.run(&["rm", "--force", &id], 60);
+        r
     }
-    let r = docker([text(&["cp"]), f(&id)].concat(), 6 * 3600);
-    let _ = docker(text(&["rm", &id]), 60);
-    if r?.ok() { Ok(()) } else { Err(Error::new(Code::ExportUnavailable, "Docker could not copy the volume")) }
+    fn step(&self, a: &[&str]) -> Result<()> {
+        let r = self.run(a, 6 * 3600)?;
+        if r.ok() { Ok(()) } else { Err(Error::new(Code::ExportUnavailable, format!("Docker could not copy the volume. {}", crate::admin::tail(&r.both()).lines().last().unwrap_or("")))) }
+    }
+}
+fn volume_name(v: &str) -> Result<()> {
+    let ok = !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) && !v.starts_with(['-', '.']);
+    if ok { Ok(()) } else { Err(Error::new(Code::FormatUnsupported, "this volume has no usable name")) }
 }
 pub fn volume_out(h: &dyn Hands, volume: &str, to: &Path) -> Result<()> {
+    volume_name(volume)?;
     std::fs::create_dir_all(to)?;
-    with_volume(h, volume, ":ro", |id| text(&[&format!("{id}:/iterum/."), &to.display().to_string()]))
+    let d = Docker(h);
+    if let Some(image) = d.tools()? {
+        return d.with(volume, ":ro", image, &["tar", "cf", "/volume.tar", "-C", "/iterum", "."], |id| {
+            d.step(&["start", "--attach", id])?;
+            d.step(&["cp", &format!("{id}:/volume.tar"), &to.join(PACKED).display().to_string()])
+        });
+    }
+    // Without the internet any image will do, as it is never started. Owners and permissions are lost this way.
+    let any = d.run(&["image", "ls", "-q"], 60)?.out.lines().next().unwrap_or("").trim().to_string();
+    if any.is_empty() {
+        return Err(Error::new(Code::ExportUnavailable, "Docker has no image to open the volume with, and could not fetch one"));
+    }
+    d.with(volume, ":ro", &any, &["true"], |id| d.step(&["cp", &format!("{id}:/iterum/."), &to.display().to_string()]))
 }
 pub fn volume_in(h: &dyn Hands, volume: &str, from: &Path) -> Result<()> {
-    with_volume(h, volume, "", |id| text(&[&format!("{}{}.", from.display(), std::path::MAIN_SEPARATOR), &format!("{id}:/iterum")]))
+    volume_name(volume)?;
+    let d = Docker(h);
+    let image = d.tools()?.ok_or_else(|| Error::new(Code::NetworkUnavailable, "Docker needs its small “busybox” image for this and could not fetch it"))?;
+    let packed = from.join(PACKED);
+    if packed.is_file() {
+        return d.with(volume, "", image, &["tar", "xf", "/volume.tar", "-C", "/iterum"], |id| {
+            d.step(&["cp", &packed.display().to_string(), &format!("{id}:/volume.tar")])?;
+            d.step(&["start", "--attach", id])
+        });
+    }
+    d.with(volume, "", image, &["true"], |id| d.step(&["cp", &format!("{}{}.", from.display(), std::path::MAIN_SEPARATOR), &format!("{id}:/iterum")]))
 }
 fn fetch(h: &dyn Hands, i: &Item, stage: &Path) -> Result<(PathBuf, install::Saved)> {
     // The person attached one.

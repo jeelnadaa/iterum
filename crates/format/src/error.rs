@@ -68,6 +68,9 @@ impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         use std::io::ErrorKind as K;
         // Windows error numbers say more than the portable kinds do.
+        if let Some(n @ 358..=404) = e.raw_os_error().filter(|_| cfg!(windows)) {
+            return Self::new(Code::NetworkUnavailable, format!("it is only online, and its cloud service did not hand it over. Start that program, sign in and try again (error {n})"));
+        }
         let code = match (e.raw_os_error(), e.kind()) {
             (Some(32 | 33), _) => Code::FileInUse,           // sharing or lock violation
             (Some(39 | 112), _) | (_, K::StorageFull) => Code::InsufficientSpace,

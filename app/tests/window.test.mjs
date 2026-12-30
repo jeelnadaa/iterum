@@ -2,7 +2,7 @@
 // another PC. Both PCs are made up, so nothing here touches the one it runs on.
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { look, madeUp, pages, start } from './page.mjs'
@@ -265,6 +265,20 @@ test('undo takes back what the restore made, and leaves what changed since', asy
   assert.ok(!existsSync(join(pc.dir, 'new/D/Projects/shop-api/new.js'))); quiet(fresh)
 })
 
+test('files that get encrypted raise an alarm, and the last good backup is kept', async () => {
+  const { page } = old, dir = join(pc.dir, 'old/C/Users/sam/Documents/Holiday'), at = (n) => join(dir, `${n}.jpg`)
+  const place = (await old.ask('places')).find((x) => x.newest && !x.add_only).id, look = () => old.work('scan', () => old.ask('scan')), save = () => old.work('backup', () => old.ask('backup', { place }))
+  mkdirSync(dir)
+  for (let n = 0; n < 30; n++) writeFileSync(at(n), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, n)]))
+  await look(); const good = (await save()).result.snapshot
+  for (let n = 0; n < 30; n++) { writeFileSync(at(n) + '.locked', Buffer.alloc(300, n ^ 0x5a)); rmSync(at(n)) }
+  await look(); assert.equal((await save()).result.much_changed, true)
+  await old.go('home'); await page.getByText('Something may be encrypting your files').first().waitFor()
+  await old.go('backups'); await page.getByRole('alert').getByText('.locked', { exact: true }).waitFor(); await old.shot('alarm')
+  assert.ok((await old.ask('backups')).backups.find((b) => b.id === good).pinned)
+  await old.press('See what changed'); await page.getByText(/\.locked/).first().waitFor(); quiet(old)
+})
+
 for (const [name, w, h, set] of [
   ['full, by day', 1440, 920, { mode: 'full', theme: 'day', text: 100 }], ['full, by night, in a small window', 1000, 680, { mode: 'full', theme: 'night', text: 100 }],
   ['minimal, by day', 1366, 768, { mode: 'minimal', theme: 'day', text: 100 }], ['minimal, by night, with the largest text', 1280, 720, { mode: 'minimal', theme: 'night', text: 150 }], ['minimal, in the smallest window', 760, 560, { mode: 'minimal', theme: 'day', text: 100 }],
@@ -279,6 +293,15 @@ for (const [name, w, h, set] of [
     for (const x of await look(old.page)) bad.push(`${p}: ${x}`)
   }
   assert.deepEqual(bad, []); quiet(old)
+})
+
+test('an alarm ends when the person says so', async () => {
+  await old.go('backups'); await old.press('That was me'); await old.shot('alarm-over'); await old.press('Yes, all is well', old.dialog)
+  await old.page.getByRole('alert').waitFor({ state: 'detached' }); assert.equal(await old.ask('alarm'), null)
+  // An online folder without encryption is refused before anything is sent.
+  await old.go('settings/storage'); await old.press('Add another place'); await old.dialog.getByText('Online folder').click()
+  await old.dialog.getByLabel('Address').fill('http://cloud.example.com/dav'); await old.dialog.getByLabel('Your name there').fill('sam'); await old.dialog.getByLabel('Password', { exact: true }).fill('made up')
+  await old.press('Next', old.dialog); await old.dialog.getByText(/no encryption/).waitFor(); await old.shot('online-folder'); await old.press('Cancel', old.dialog); quiet(old)
 })
 
 test('the window breaks, comes back, and the work under it goes on', async () => {

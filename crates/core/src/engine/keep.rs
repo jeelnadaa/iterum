@@ -8,7 +8,7 @@ use crate::save::{self, Manifest};
 use crate::storage::{Bucket, Place, Where};
 use crate::watch::{self, Schedule};
 use crate::wipe::{self, DriveFacts, Export, Newest, Sheet};
-use crate::{admin, backup, env, files, hardware, keybox, keys, usb, vault, web};
+use crate::{admin, alarm, backup, dav, env, files, hardware, keybox, keys, usb, vault, web};
 use iterum_format::archive::{self, Archive};
 use iterum_format::repo::{Depth, Keep, Verdict};
 use iterum_format::store::{LocalDir, Storage};
@@ -170,6 +170,8 @@ impl Engine {
                 out(self.repo(&a.s("place")?)?.beyond(&keep)?.iter().map(Known::of).collect::<Vec<_>>())
             }
             "cleanup" => self.cleanup(a),
+            "alarm" => out(self.alarm()?),
+            "alarm_over" => self.all_is_well(),
             "verify" => self.verify(a),
             // ---- looking at this PC
             "drives" => self.drives(),
@@ -312,7 +314,7 @@ impl Engine {
         let had = self.repos.lock().unwrap().get(id).cloned();
         if let Some(r) = had {
             let same = match &p.at {
-                Where::S3(_) => true,
+                w if w.is_online() => true,
                 _ => {
                     let at = storage::locate(&m, &p).or_else(|| storage::locate(&self.look_again(), &p)).ok_or_else(|| Error::new(Code::VolumeLocked, format!("“{}” is not connected. Connect it and try again", p.name)))?;
                     r.storage().describe() == at.display().to_string()
@@ -344,12 +346,12 @@ impl Engine {
         let drive = at.as_deref().and_then(|p| m.drive_of(p));
         let known: Vec<Known> = self.db.get(&format!("known:{}", p.id))?.unwrap_or_default();
         let open = self.repos.lock().unwrap().contains_key(&p.id);
-        let s3 = matches!(p.at, Where::S3(_));
-        let secret = s3 && self.db.get::<String>(&format!("secret:{}", p.id))?.is_none();
+        let online = p.at.is_online();
+        let secret = online && self.db.get::<String>(&format!("secret:{}", p.id))?.is_none();
         let settings = own::get(&self.db)?;
         out(json!({
             "id": p.id, "name": p.name, "at": p.at, "cloud": p.cloud,
-            "path": at, "connected": at.is_some() || (s3 && !secret), "open": open, "remembered": p.remembered, "imported": p.imported, "needs_secret": secret,
+            "path": at, "connected": at.is_some() || (online && !secret), "open": open, "remembered": p.remembered, "imported": p.imported, "needs_secret": secret,
             "free": drive.map(|d| d.volume.free), "total": drive.map(|d| d.volume.total), "drive": drive.map(|d| json!({ "letter": d.volume.letter, "label": d.volume.label, "windows": d.volume.is_windows, "kind": d.volume.kind })),
             "erased": drive.is_some_and(|d| fate(&settings.drives, &d.volume) == Fate::Erase),
             "warnings": storage::warnings(m, p), "backups": known.len(), "newest": known.last(),
@@ -389,11 +391,12 @@ impl Engine {
                 (true, path.display().to_string())
             }
             Where::S3(b) => (Repo::exists(&storage::S3::new(b, &a.s("secret")?, false)?)?, format!("{}/{}", b.bucket, b.prefix)),
+            Where::Dav(f) => (Repo::exists(&dav::Dav::new(f, &a.s("secret")?)?)?, f.url.clone()),
         };
         let p = self.fresh_place(&m, at, String::new());
         let drive = match &p.at {
             Where::Folder { path } | Where::File { path } => m.drive_of(path),
-            Where::S3(_) => None,
+            Where::S3(_) | Where::Dav(_) => None,
         };
         let mine = storage::list(&self.db)?.into_iter().find(|x| x.at == p.at);
         let settings = own::get(&self.db)?;
@@ -427,6 +430,7 @@ impl Engine {
                 }
             }
             Where::S3(Bucket { bucket, .. }) => auto = bucket.clone(),
+            Where::Dav(f) => auto = url::Url::parse(&f.url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default(),
         }
         let folder = match &at {
             Where::Folder { path } => path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
@@ -447,7 +451,7 @@ impl Engine {
         Place { id: storage::new_id(), name: if name.trim().is_empty() { auto } else { name }, at, repo: String::new(), volume, cloud, last_backup: 0, last_verified: 0, last_good: false, seen: vec![], remembered: false, imported: false, add_only: false }
     }
     fn store_for(&self, a: &Args, m: &Machine, p: &Place) -> Result<Arc<dyn Storage>> {
-        if let (Where::S3(_), Some(s)) = (&p.at, a.opt::<String>("secret")?) {
+        if let (true, Some(s)) = (p.at.is_online(), a.opt::<String>("secret")?) {
             storage::keep_secret(&self.db, &p.id, &s)?;
         }
         match &p.at {
@@ -463,7 +467,7 @@ impl Engine {
         // while the first one is still where it was.
         let m = self.m();
         let moved = |o: &Place| match (&o.at, &p.at) {
-            (Where::S3(_), Where::S3(_)) => true,
+            (a, b) if a.is_online() && b.is_online() => true,
             (Where::Folder { path: a }, Where::Folder { path: b }) => crate::machine::same_path(a, b) || storage::locate(&m, o).is_none_or(|now| crate::machine::same_path(&now, b)),
             (a, b) => a == b,
         };
@@ -514,8 +518,10 @@ impl Engine {
             None => self.fresh_place(&m, self.wanted_at(a)?, a.or("name")?),
         };
         // Another PC's settings only know the name of an access key.
-        if let (Where::S3(b), Some(k)) = (&mut p.at, a.opt::<String>("key_id")?) {
-            b.key_id = k;
+        match (&mut p.at, a.opt::<String>("key_id")?) {
+            (Where::S3(b), Some(k)) => b.key_id = k,
+            (Where::Dav(f), Some(k)) => f.user = k,
+            _ => {}
         }
         let store = self.store_for(a, &m, &p)?;
         let parts: Vec<String> = a.or("parts")?;
@@ -612,6 +618,9 @@ impl Engine {
         let p = storage::get(&self.db, &id)?;
         if p.add_only {
             return Err(storage::only_adds());
+        }
+        if self.alarm()?.is_some_and(|a| a.is_sure()) {
+            return Err(Error::new(Code::PolicyBlocked, "something seems to have damaged your files. Nothing is deleted until you have looked at that on the Backups page"));
         }
         self.start("cleanup", &format!("Cleaning up {}", p.name), &id.clone(), move |e, _| {
             let r = e.repo(&id)?;
@@ -969,16 +978,50 @@ impl Engine {
         };
         let checked = how.map(|h| self.check(&mut p, &repo, h, r));
         let st = &done.snapshot.stats;
-        let changed = st.changed_files > 1000 && st.changed_files * 2 > st.files;
-        if changed {
-            self.db.set("much_changed", &json!({ "time": now(), "files": st.changed_files, "place": p.name }))?;
-        }
+        let alarm = if old || small { None } else { self.watch_over(&repo, &p, &done.snapshot) };
         out(json!({
             "place": id, "place_name": p.name, "snapshot": hex, "name": done.snapshot.name, "time": done.snapshot.time, "stats": st, "unchanged": copied.lock().unwrap().unchanged,
             "problems": done.problems.iter().take(500).collect::<Vec<_>>(), "problem_count": done.problems.len(),
             "checked": checked.as_ref().is_some_and(|c| c.as_ref().is_ok_and(Verdict::is_good)), "check_error": checked.and_then(|c| c.err()), "good": p.last_good,
-            "waiting": waiting, "notes": notes, "much_changed": changed, "vault": vault.is_some(), "scheduled": scheduled,
+            "waiting": waiting, "notes": notes, "much_changed": alarm.is_some(), "vault": vault.is_some(), "scheduled": scheduled,
         }))
+    }
+    /// Compares with the backup before. When something seems to ruin files, that one is kept for good.
+    fn watch_over(&self, repo: &Arc<Repo>, p: &Place, now_: &Snapshot) -> Option<alarm::Alarm> {
+        let look = || -> Result<Option<alarm::Alarm>> {
+            let mut all = repo.snapshots()?;
+            all.retain(|s| s.computer == now_.computer && s.user == now_.user && !s.roots.is_empty() && s.id != now_.id && s.time <= now_.time);
+            // While an alarm is open, the last good backup is the measure, not the first bad one.
+            let open = self.alarm()?.filter(|o| o.place == p.id && !o.before.is_empty());
+            let good = open.as_ref().and_then(|o| all.iter().position(|s| s.hex() == o.before)).map(|n| all.swap_remove(n));
+            let Some(before) = good.or_else(|| all.into_iter().max_by_key(|s| s.time)) else { return Ok(None) };
+            let Some(mut a) = alarm::look(repo, &before, now_)? else { return Ok(None) };
+            (a.place, a.place_name) = (p.id.clone(), p.name.clone());
+            if let Some(o) = open.filter(|o| o.before == a.before) {
+                a.pinned = o.pinned;
+            } else {
+                a.pinned = !repo.pinned()?.contains(&a.before) && repo.pin(&a.before, true).is_ok();
+            }
+            self.db.set("much_changed", &a)?;
+            Ok(Some(a))
+        };
+        look().unwrap_or_else(|e| {
+            self.db.note("guard", &e.to_string(), false);
+            None
+        })
+    }
+    pub(super) fn alarm(&self) -> Result<Option<alarm::Alarm>> {
+        self.db.get("much_changed")
+    }
+    /// The person says that all is well.
+    fn all_is_well(&self) -> Result<Value> {
+        if let Some(a) = self.alarm()? {
+            if a.pinned && let Ok(r) = self.repo(&a.place) {
+                let _ = r.pin(&a.before, false);
+            }
+            self.db.unset("much_changed")?;
+        }
+        NOTHING
     }
     /// A frozen view of the drives, so files that are open can be read. Without it the backup still works.
     fn shadows(&self, m: &Machine, seen: &Seen, c: &save::Choices) -> (HashMap<PathBuf, PathBuf>, Vec<String>, Vec<String>) {
@@ -1197,7 +1240,7 @@ impl Engine {
     fn moment(&self) -> Result<watch::Moment> {
         let m = self.look_again();
         let mut n = watch::Moment::now();
-        n.reachable = storage::list(&self.db)?.iter().filter(|p| matches!(p.at, Where::S3(_)) || storage::locate(&m, p).is_some()).map(|p| p.id.clone()).collect();
+        n.reachable = storage::list(&self.db)?.iter().filter(|p| p.at.is_online() || storage::locate(&m, p).is_some()).map(|p| p.id.clone()).collect();
         Ok(n)
     }
     fn schedules(&self) -> Result<Value> {
@@ -1298,12 +1341,16 @@ impl Engine {
         };
         let later: BTreeMap<String, i64> = self.db.get("later")?.unwrap_or_default();
         let mut w = watch::warnings(&f, &s.warnings, &later);
-        if let Some(c) = self.db.get::<Value>("much_changed")?.filter(|_| !s.warnings.off.iter().any(|o| o == "much") && later.get("much").is_none_or(|t| *t <= now())) {
+        if let Some(c) = self.alarm()?.filter(|_| !s.warnings.off.iter().any(|o| o == "much") && later.get("much").is_none_or(|t| *t <= now())) {
             w.insert(0, watch::Warning {
                 id: "much".into(),
-                title: "Most of your files changed at once".into(),
-                text: format!("The last backup to {} found {} changed. If you did not do that, something may be encrypting your files. Your older backups are untouched.", c["place"].as_str().unwrap_or("it"), count(c["files"].as_u64().unwrap_or(0), "file", "files")),
-                brief: "Most of your files changed at once. Look at your backup.".into(),
+                title: if c.is_sure() { "Something may be encrypting your files" } else { "Most of your files changed at once" }.into(),
+                text: match c.kind.as_str() {
+                    "renamed" => format!("{} now end in “{}”, such as {}. Programs that hold files to ransom do that. The backup from before is kept for good.", count(c.files, "file", "files"), c.ending, c.examples.first().map_or("", |e| e.rsplit('/').next().unwrap_or(""))),
+                    "ruined" => "Photos and documents that opened before no longer look like photos and documents. The backup from before is kept for good.".to_string(),
+                    _ => format!("The last backup to {} found {} changed. If you did not do that, something may be encrypting your files. Your older backups are untouched.", c.place_name, count(c.files, "file", "files")),
+                },
+                brief: if c.is_sure() { "Something may be encrypting your files. Open Iterum now." } else { "Most of your files changed at once. Look at your backup." }.into(),
                 button: tasks::Button { label: "See your backups".into(), does: "page".into(), with: "backups".into() },
                 bad: true,
             });
@@ -1452,6 +1499,7 @@ impl Engine {
                 let at = match &p.at {
                     Where::Folder { path } | Where::File { path } => path.display().to_string(),
                     Where::S3(b) => format!("Bucket {} at {}, access key {}", b.bucket, if b.endpoint.is_empty() { "Amazon S3" } else { &b.endpoint }, b.key_id),
+                    Where::Dav(f) => format!("Online folder {}, name {}", f.url, f.user),
                 };
                 (p.name.clone(), format!("{at}. Last backup {}.", date(p.last_backup)))
             })

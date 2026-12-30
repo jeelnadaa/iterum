@@ -58,6 +58,8 @@ fn every_planted_thing_is_found() {
     check("node_modules, 1 folder", Group::Junk, Return::Auto, false);
     // Keys are named, and offered to the vault instead of the ordinary backup.
     let k = by(&s, "id_ed25519");
+    assert_eq!((by(&s, "hexyl").source.kind.as_str(), by(&s, "bat").source.id.as_str()), ("choco", "main/bat"));
+    assert!(!s.items.iter().any(|i| i.name.starts_with("KB") || i.name == "hexyl.portable") && by(&s, "Chocolatey").source.kind == "winget" && by(&s, "Scoop").source.kind.is_empty());
     assert!(by(&s, "shop.key").why.iter().any(|w| w.contains("shop-api")) && by(&s, "Sign-in for npm").group == Group::Again);
     assert!(!k.selected && k.parts.is_empty() && k.detail == "SSH key" && k.group == Group::Only);
 

@@ -186,6 +186,10 @@ pub fn export(db: &Db) -> Result<Value> {
                 b.key_id.clear();
                 b.endpoint = crate::projects::clean_url(&b.endpoint);
             }
+            if let Where::Dav(f) = &mut p.at {
+                f.user.clear();
+                f.url = crate::projects::clean_url(&f.url);
+            }
             Place { remembered: false, imported: true, seen: vec![], last_backup: 0, last_verified: 0, last_good: false, ..p }
         })
         .collect();

@@ -25,8 +25,23 @@ export function Closed({ a }: { a: ReturnType<typeof useBackups> }) {
   })}</div>
 }
 
+interface Alarm { time: number; place: string; place_name: string; before: string; after: string; pinned: boolean; files: number; kind: 'ruined' | 'renamed' | 'many'; ending: string; note: string; examples: string[] }
+/** Many files changed in a way that programs do which hold them to ransom. */
+function Alarmed({ a }: { a: Alarm }) {
+  const sure = a.kind !== 'many'
+  const well = async () => { if (!sure || await confirm({ title: 'Was that you?', yes: 'Yes, all is well', text: 'Say yes only if you know which program did it. After that, cleaning up works again.' })) void doing('alarm_over', {}, 'Good. The warning is gone.') }
+  return (
+    <div className="box" role="alert"><p className="big">{sure ? 'Something may be encrypting your files.' : 'Most of your files changed at once.'}</p>
+      <p>{a.kind === 'renamed' ? <>{many(a.files, 'file')} now end in <b>{a.ending}</b>.</> : a.kind === 'ruined' ? 'Photos and documents that opened before no longer look like photos and documents.' : <>{many(a.files, 'file')} changed between two backups.</>} {a.note && <>Many folders also have a new file named <b>{a.note}</b>.</>}</p>
+      {a.examples.length > 0 && <div>{a.examples.map((e) => <Path key={e}>{e}</Path>)}</div>}
+      {sure && <p><b>If that wasn’t you:</b> disconnect this PC from the network and unplug your backup drive. Look for the program with a virus scanner. Restore only after it is gone.</p>}
+      <p className="note">Noticed {when(a.time)}. Your older backups are untouched. {sure && 'The last one from before is kept for good, and nothing is cleaned up until you decide.'}</p>
+      <div className="line"><Btn icon="search" {...link(to('backups/compare', { a: `${a.place}|${a.before}`, b: `${a.place}|${a.after}` }))}>See what changed</Btn><Btn icon="restore" {...link(to('restore/wizard/choose', { place: a.place, snapshot: a.before }))}>Restore from before</Btn><Btn kind="quiet" onClick={() => void well()}>That was me</Btn></div></div>
+  )
+}
+
 function List() {
-  const a = useBackups(), l = a.l, [pick, setPick] = useState(''), [on, setOn] = useState(''), places = usePlaces(), detailed = useSettings().look.detailed
+  const a = useBackups(), l = a.l, [pick, setPick] = useState(''), [on, setOn] = useState(''), places = usePlaces(), detailed = useSettings().look.detailed, alarm = useAsk<Alarm | null>('alarm').v
   const at = Math.max(0, l.findIndex((b) => key(b) === (on || pick))), i = (on || pick) && l.some((b) => key(b) === (on || pick)) ? at : l.length - 1, s = l[i], most = Math.max(1, ...l.map((b) => b.bytes))
   if (!a.v) return <Page title="Your backups." scene={['hand', { pose: 'open', lift: 0.14, gesture: 'still' }]} tabs={<SubTabs at="list" />}>{a.err ? <Oops e={a.err} /> : <Wait />}</Page>
   if (!l.length) return (
@@ -40,6 +55,7 @@ function List() {
       tools={<Btn kind="main" icon="plus" {...link('backups/new/situation')}>New backup</Btn>}
       side={s && <Plate label="Selected backup"><p className="big">{s.name || day(s.time)}</p><p>{size(s.bytes)}, {many(s.files, 'file')}</p><p style={{ paddingTop: 6 }}>{mark(s)}</p></Plate>}>
       <Oops e={a.err} />
+      {alarm && <Alarmed a={alarm} />}
       <Closed a={a} />
       {a.v.notes.map((n) => <Status k="warn" key={n.place + n.kind + n.text}>{places.v?.find((p) => p.id === n.place)?.name}: {n.text}</Status>)}
       <div className="rows" onPointerLeave={() => setOn('')}>{l.map((b, k) => (
@@ -135,7 +151,7 @@ const groups: [string, string][] = [['', 'Everything'], ['apps', 'Apps'], ['tool
 const changes: Record<string, [IconName, string]> = { added: ['plus', 'Added'], removed: ['minus', 'Gone'], changed: ['retry', 'Changed'], moved: ['arrow', 'Moved'] }
 
 function Compare() {
-  const a = useBackups(), l = a.l.filter((b) => !b.trashed && b.files > 0), scanned = use((s) => s.e.scanned), [x, setX] = useState(''), [y, setY] = useState(''), [g, setG] = useState(''), [n, setN] = useState(200)
+  const a = useBackups(), l = a.l.filter((b) => !b.trashed && b.files > 0), scanned = use((s) => s.e.scanned), p = useParams(), [x, setX] = useState(p.get('a') ?? ''), [y, setY] = useState(p.get('b')?.split('|')[1] ?? ''), [g, setG] = useState(''), [n, setN] = useState(200)
   const one = l.find((b) => key(b) === x) ?? l.at(-2) ?? l.at(-1), same = l.filter((b) => b.place === one?.place), two = y || (scanned ? 'now' : same.filter((b) => b !== one).at(-1)?.id ?? ''), first = two !== 'now' && same.find((b) => b.id === two)
   const d = useAsk<Diff>(one && two && two !== one.id ? 'compare' : null, { place: one?.place, snapshot: one?.id, with: two })
   const rows = d.v?.rows.filter((r) => !g || r.group === g) ?? [], most = Math.max(1, ...l.map((b) => b.bytes)), ia = l.indexOf(one!), ib = first ? l.indexOf(first) : -1, per = (k: string) => d.v!.rows.filter((r) => r.group === k).length

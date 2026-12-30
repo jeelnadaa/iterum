@@ -586,10 +586,17 @@ pub fn scoop(m: &Machine, own: &[recipes::Recipe]) -> Vec<Item> {
     let mut out = vec![];
     for d in std::fs::read_dir(root.join("apps")).into_iter().flatten().flatten() {
         let n = d.file_name().to_string_lossy().into_owned();
-        let read = |f: &str| std::fs::read(d.path().join("current").join(f)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
-        let (man, ins) = (read("manifest.json"), read("install.json"));
-        if n == "scoop" || man.is_null() {
+        let current = d.path().join("current");
+        // Written by PowerShell, which likes to put a mark in front.
+        let read = |f: &str| std::fs::read(current.join(f)).ok().and_then(|b| serde_json::from_slice::<Value>(b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&b)).ok()).unwrap_or_default();
+        let (mut man, ins) = (read("manifest.json"), read("install.json"));
+        if n == "scoop" || !current.is_dir() {
             continue;
+        }
+        if man["version"].as_str().is_none() {
+            // `current` is a link to the folder of the version.
+            let v = std::fs::read_link(&current).ok().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or_default();
+            man = json!({ "version": v });
         }
         let bucket = ins["bucket"].as_str().unwrap_or("main").to_string();
         let persist = root.join("persist").join(&n);
@@ -622,18 +629,96 @@ pub fn scoop(m: &Machine, own: &[recipes::Recipe]) -> Vec<Item> {
     out
 }
 
-/// Marks apps that Chocolatey installed, so they return the same way.
+/// Marks apps that Chocolatey installed. Those that nothing else can bring back return through it.
 pub fn mark_choco(items: &mut [Item], packages: &[Package]) -> Vec<Package> {
     let mut rest = vec![];
     for p in packages {
         let name = slug(&recipes::strip_version(&p.name));
         match items.iter_mut().find(|i| i.source.kind != "scoop" && (i.family == name || i.family == slug(p.id.trim_end_matches(".install")))) {
-            Some(i) => i.facts["choco"] = json!(p.id),
+            Some(i) => {
+                i.facts["choco"] = json!(p.id);
+                if i.source.kind.is_empty() {
+                    i.source = Source { kind: "choco".into(), id: p.id.clone(), sure: 90, ..Default::default() };
+                    i.returns = Return::Auto;
+                }
+            }
             None => rest.push(p.clone()),
         }
     }
+    // `git` only brings `git.install` along, which then comes by itself.
+    let whole: Vec<String> = packages.iter().map(|p| p.id.to_lowercase()).collect();
+    rest.retain(|p| {
+        let l = p.id.to_lowercase();
+        let part = [".install", ".portable", ".commandline", ".template"].iter().find_map(|e| l.strip_suffix(e)).is_some_and(|b| whole.iter().any(|w| w == b));
+        let update = l.strip_prefix("kb").is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()));
+        !part && !update && !l.starts_with("chocolatey-")
+    });
     rest
 }
+/// Packages that have no entry among Windows' apps, such as tools that are only unpacked.
+pub fn only_choco(m: &Machine, own: &[recipes::Recipe], rest: Vec<Package>) -> Vec<Item> {
+    let lib = m.folder("program_data").map(|p| p.join(r"chocolatey\lib")).unwrap_or_default();
+    rest.into_iter()
+        .map(|p| {
+            let mut i = Item {
+                id: format!("choco:{}", slug(&p.id)),
+                kind: Kind::App,
+                tab: Tab::Apps,
+                name: if p.name.is_empty() { p.id.clone() } else { p.name.clone() },
+                detail: format!("{}, Chocolatey", p.version),
+                scope: "machine".into(),
+                location: lib.join(&p.id),
+                group: Group::Again,
+                selected: true,
+                returns: Return::Auto,
+                support: Support::Basic,
+                family: slug(p.id.trim_end_matches(".install").trim_end_matches(".portable")),
+                source: Source { kind: "choco".into(), id: p.id, sure: 95, ..Default::default() },
+                version: p.version,
+                ..Default::default()
+            };
+            i.drive = m.drive_of(&i.location).map(|d| d.volume.letter.clone()).unwrap_or_default();
+            recipes::add_settings(m, own, &mut i);
+            i
+        })
+        .collect()
+}
+/// What the packages come from has to be there first, so it is on the list too.
+pub fn managers(m: &Machine, items: &[Item]) -> Vec<Item> {
+    let base = |id: &str, name: &str, scope: &str, at: PathBuf| Item {
+        id: id.into(),
+        kind: Kind::App,
+        tab: Tab::Apps,
+        name: name.into(),
+        detail: "Brings other apps".into(),
+        scope: scope.into(),
+        location: at,
+        group: Group::Again,
+        selected: true,
+        support: Support::Basic,
+        family: slug(name),
+        why: vec!["Some of your apps come from it.".into()],
+        ..Default::default()
+    };
+    let used = |k: &str| items.iter().any(|i| i.source.kind == k);
+    let mut out = vec![];
+    if used("choco") && !items.iter().any(|i| i.family.starts_with("chocolatey") && i.source.kind == "winget") {
+        let mut i = base(CHOCOLATEY, "Chocolatey", "machine", m.folder("program_data").map(|p| p.join("chocolatey")).unwrap_or_default());
+        i.source = Source { kind: "winget".into(), id: "Chocolatey.Chocolatey".into(), url: "https://chocolatey.org/install".into(), sure: 100, ..Default::default() };
+        i.returns = Return::Auto;
+        out.push(i);
+    }
+    if used("scoop") {
+        // Its installer is a script from the web without a signature. Running that is for the person.
+        let mut i = base(SCOOP, "Scoop", "user", m.profile().join("scoop"));
+        i.source.url = "https://scoop.sh".into();
+        i.returns = Return::Help;
+        out.push(i);
+    }
+    out
+}
+pub const CHOCOLATEY: &str = "app:chocolatey-itself";
+pub const SCOOP: &str = "app:scoop-itself";
 
 #[cfg(test)]
 mod tests {

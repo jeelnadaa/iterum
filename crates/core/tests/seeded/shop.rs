@@ -90,6 +90,8 @@ impl<'a> Shop<'a> {
                 } else if id.starts_with("OpenJS") {
                     put(pf.join("nodejs/node.exe"), "MZ");
                     pc.app("Machine", &id, &[("DisplayName", "Node.js"), ("DisplayVersion", &version), ("InstallLocation", &s(&pf.join("nodejs")))]);
+                } else if id == "Chocolatey.Chocolatey" {
+                    put(pc.c().join("ProgramData/chocolatey/bin/choco.exe"), "MZ");
                 } else {
                     let name = match id.as_str() {
                         "Google.Chrome" => "Google Chrome",
@@ -107,6 +109,9 @@ impl<'a> Shop<'a> {
                 if self.sticky.contains(&id) {
                     return ran(0, "");
                 }
+                if id == "Chocolatey.Chocolatey" {
+                    let _ = fs::remove_dir_all(pc.c().join("ProgramData/chocolatey"));
+                }
                 let key = if id == "Microsoft.VisualStudioCode" { "{EA457B21}".to_string() } else { id.clone() };
                 if let Some(e) = apps::entries(&pc.m).into_iter().find(|e| e.key == key) {
                     let _ = fs::remove_dir_all(&e.location);
@@ -120,6 +125,24 @@ impl<'a> Shop<'a> {
             }
             _ => ran(0x8A150014, ""),
         }
+    }
+}
+/// Chocolatey and Scoop work only when they are there themselves.
+impl Shop<'_> {
+    fn choco(&self, a: &[String]) -> Ran {
+        let root = self.pc.c().join("ProgramData/chocolatey");
+        if !root.join("bin/choco.exe").is_file() {
+            return ran(1, "no choco");
+        }
+        let lib = root.join("lib").join(&a[1]);
+        match a[0].as_str() {
+            "install" => drop(put(lib.join(format!("{}.nuspec", a[1])), format!("<id>{}</id><title>{}</title><version>0.18.0</version>", a[1], a[1]))),
+            _ => drop(fs::remove_dir_all(lib)),
+        }
+        ran(0, "")
+    }
+    fn package(&self, p: &install::Package, a: &[String]) -> Ran {
+        if p.by == "choco" { self.choco(a) } else { self.winget(a) }
     }
 }
 impl Hands for Shop<'_> {
@@ -157,6 +180,11 @@ impl Hands for Shop<'_> {
                 ran(0, "")
             }
             "rustup" | "cargo" | "code" => ran(0, ""),
+            "scoop" if self.pc.home().join("scoop/apps/scoop/current").is_dir() => {
+                let at = self.pc.home().join("scoop/apps").join(a[1].rsplit('/').next().unwrap());
+                if a[0] == "install" { drop(put(at.join("current/manifest.json"), "{}")) } else { fs::remove_dir_all(at)? }
+                ran(0, "")
+            }
             _ => return Err(Error::new(Code::NeverSeen, format!("{exe} is not on this PC"))),
         })
     }
@@ -167,8 +195,8 @@ impl Hands for Shop<'_> {
         let name = serde_json::to_value(op)?["op"].as_str().unwrap().to_string();
         self.log.lock().unwrap().push(format!("admin {name}"));
         match op {
-            Op::Package { package } => Ok(serde_json::json!({ "code": self.winget(&package.install_args()).code })),
-            Op::PackageRemove { package } => Ok(serde_json::json!({ "code": self.winget(&package.remove_args()).code })),
+            Op::Package { package } => Ok(serde_json::json!({ "code": self.package(package, &package.install_args()).code })),
+            Op::PackageRemove { package } => Ok(serde_json::json!({ "code": self.package(package, &package.remove_args()).code })),
             Op::Variable { .. } | Op::VariableBack { .. } | Op::Take { .. } => admin::perform(&self.pc.m, op),
             Op::Uninstall { .. } => Ok(serde_json::json!({ "code": 1 })),
             _ => Err(Error::new(Code::AdminRequired, "not on a made-up PC")),

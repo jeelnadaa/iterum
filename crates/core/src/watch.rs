@@ -202,7 +202,7 @@ pub fn warnings(f: &Facts, w: &Warn, later: &BTreeMap<String, i64>) -> Vec<Warni
     if let Some((p, (free, _))) = used.iter().find_map(|p| f.room.get(&p.id).filter(|(free, total)| *total > 0 && *free < total / 20).map(|r| (p, r))) {
         add("full", false, format!("{} is almost full", p.name), format!("Only {} are free. Older backups can be cleaned up.", human(*free)), "A backup drive is almost full.", go("Clean up", "backups/storage"));
     }
-    if let Some(p) = used.iter().find(|p| !p.last_good && p.last_verified > 0 && matches!(p.at, Where::Folder { .. } | Where::S3(_))) {
+    if let Some(p) = used.iter().find(|p| !p.last_good && p.last_verified > 0 && !matches!(p.at, Where::File { .. })) {
         add("damaged", true, format!("{} has damaged parts", p.name), "The last check found them. A new backup can replace what is still on this PC.".into(), "A backup has damaged parts.", go("See it", "backups"));
     }
     out.sort_by_key(|w| !w.bad);

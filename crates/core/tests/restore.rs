@@ -76,6 +76,15 @@ fn a_whole_pc_moves_to_another_one_and_back_out_again() {
         assert!(!r.message.is_empty(), "{} says nothing", r.step.id);
     }
 
+    // Chocolatey came first and brought its package. Scoop is for the person, and its app waits for that.
+    assert_eq!((by_name(&db, &run, "install:", "Chocolatey").state, by_name(&db, &run, "install:", "hexyl").state), (State::Done, State::Done), "{all}");
+    let bat = by_name(&db, &run, "install:", "bat");
+    assert_eq!((bat.state, bat.message.as_str()), (State::WaitingItem, "Waiting for Scoop."));
+    fs::create_dir_all(home.join("scoop/apps/scoop/current")).unwrap();
+    with(&s, &shop, &db, &Control::default(), |r| r.check_again(&run, &by_name(&db, &run, "person:", "Scoop").step.id)).unwrap();
+    go(&s, &shop, &db, &run);
+    assert_eq!(by_name(&db, &run, "install:", "bat").state, State::Done, "{}", show(&db, &run));
+
     // A second run finds everything in place and changes nothing.
     let done = everything(&s.new);
     let again = answered(&s, &shop, Request::default());
@@ -94,7 +103,7 @@ fn a_whole_pc_moves_to_another_one_and_back_out_again() {
     let listed: Vec<String> = exec::rows(&db, &run).unwrap().iter().flat_map(|r| r.result["left"].as_array().cloned().unwrap_or_default()).map(|t| t["path"].as_str().unwrap().to_string()).collect();
     for l in left.iter().filter(|l| !l.contains(".iterum-quarantine") && !l.contains(r"\.cargo") && !l.contains(r"\.rustup") && !l.starts_with("reg ")) {
         let p = s.new.root.join(l);
-        assert!(listed.iter().any(|x| p.starts_with(x)) || p.is_dir(), "{l} is left and nobody says so: {listed:#?}");
+        assert!(listed.iter().any(|x| p.starts_with(x)) || p.is_dir() || l.contains("scoop"), "{l} is left and nobody says so: {listed:#?}");
     }
     assert_eq!(k.get_value::<String, _>("Path").unwrap(), r"C:\Mine\bin");
     assert!(install::present(m, &shop, s.man.items.iter().find(|i| i.name.contains("Visual Studio Code")).unwrap(), Policy::Latest).is_none());
@@ -303,7 +312,7 @@ fn a_power_cut_at_any_moment_is_survived() {
     assert!(cuts > 10, "{cuts}");
     let all = show(&db, &run);
     for r in exec::rows(&db, &run).unwrap() {
-        assert!(r.state.worked() || r.state == State::NeedsYou, "{all}");
+        assert!(r.state.worked() || r.state == State::NeedsYou || r.message == "Waiting for Scoop.", "{all}");
     }
     assert_eq!(read(s.new.home().join("Desktop/todo.txt")), "milk");
     assert!(exec::interrupted(&db).unwrap().is_empty());

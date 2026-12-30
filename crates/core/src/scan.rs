@@ -96,7 +96,10 @@ pub fn run(m: &Machine, o: &Options, ctl: &Control, tell: &(dyn Fn(Tick) + Sync)
         }
     }
     items.extend(apps::scoop(m, x.own));
-    apps::mark_choco(&mut items, &apps::chocolatey(m));
+    let rest = apps::mark_choco(&mut items, &apps::chocolatey(m));
+    items.extend(apps::only_choco(m, x.own, rest));
+    let from = apps::managers(m, &items);
+    items.extend(from);
 
     say("Looking at projects", 0, "", items.len());
     let mut dirs = f.projects.lock().unwrap().clone();

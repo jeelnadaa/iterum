@@ -117,18 +117,21 @@ const recoveryParts = (t: string) => t.split(/\n\s*\n|\n/).map((x) => x.trim()).
 /** Opens a place: with the passphrase, the recovery key, or the parts of it. */
 export function OpenPlace() {
   const o = use((s) => s.opening), p = o?.place
-  const [way, setWay] = useState<'pass' | 'key' | 'parts'>('pass'), [text, setText] = useState(''), [secret, setSecret] = useState(''), [remember, setRemember] = useState(false), [err, setErr] = useState<Fault | null>(null), [busy, wait] = useBusy()
-  useEffect(() => { setText(''); setErr(null); setWay('pass'); setSecret(''); setRemember(!!p?.remembered) }, [p?.id]) // eslint-disable-line
+  const [way, setWay] = useState<'pass' | 'key' | 'parts'>('pass'), [text, setText] = useState(''), [secret, setSecret] = useState(''), [who, setWho] = useState(''), [remember, setRemember] = useState(false), [err, setErr] = useState<Fault | null>(null), [busy, wait] = useBusy()
+  useEffect(() => { setText(''); setErr(null); setWay('pass'); setSecret(''); setWho(''); setRemember(!!p?.remembered) }, [p?.id]) // eslint-disable-line
   const open = () => wait(async () => {
     setErr(null)
     const how = way === 'pass' ? { passphrase: text } : way === 'key' ? { recovery: text } : { parts: recoveryParts(text) }
-    try { await ask('place_open', { ...(p!.id ? { id: p!.id } : { at: p!.at, name: p!.name }), ...how, remember, ...(secret || p!.secret ? { secret: secret || p!.secret } : {}) }); sound.done(); bed.ring(2); o!.done(true) } catch (e) { setErr(fault(e)); sound.wrong() }
+    try { await ask('place_open', { ...(p!.id ? { id: p!.id } : { at: p!.at, name: p!.name }), ...how, remember, ...(secret || p!.secret ? { secret: secret || p!.secret } : {}), ...(who.trim() ? { key_id: who.trim() } : {}) }); sound.done(); bed.ring(2); o!.done(true) } catch (e) { setErr(fault(e)); sound.wrong() }
   })
-  const short = p?.needs_secret && !secret ? 'Type the secret key of the storage first' : !text ? 'Type it first' : false
+  // Settings from another PC don't say who somebody is there.
+  const dav = p?.at.kind === 'dav', nameless = !!p?.needs_secret && ((p.at.kind === 's3' && !p.at.key_id) || (p.at.kind === 'dav' && !p.at.user))
+  const short = nameless && !who.trim() ? (dav ? 'Type your name there first' : 'Type the access key first') : p?.needs_secret && !secret ? (dav ? 'Type the password of the storage first' : 'Type the secret key of the storage first') : !text ? 'Type it first' : false
   return (
     <Dialog open={!!p} close={() => o?.done(false)} title={`Open “${p?.name ?? ''}”`} foot={<><Btn kind="quiet" onClick={() => o?.done(false)}>Not now</Btn><Btn kind="main" icon="key" type="submit" off={busy ? 'It is being checked' : short} onClick={() => void open()}>{busy ? 'Checking' : 'Open'}</Btn></>}>
       <form className="body" style={{ gap: 14 }} onSubmit={(e) => { e.preventDefault(); if (!short && !busy) void open() }}>
-        {p?.needs_secret && <Field label="Secret key of the storage" type="password" value={secret} set={setSecret} note="From the company that stores it. It is not the passphrase of your backup." />}
+        {nameless && <Field label={dav ? 'Your name there' : 'Access key of the storage'} value={who} set={setWho} mono />}
+        {p?.needs_secret && <Field label={dav ? 'Password of the storage' : 'Secret key of the storage'} type="password" value={secret} set={setSecret} note="From the company that stores it. It is not the passphrase of your backup." />}
         {way === 'pass' ? <Field key="p" label="Passphrase" type="password" value={text} set={setText} auto />
           : way === 'key' ? <Field key="k" label="Recovery key" value={text} set={setText} auto mono note="From the sheet you printed. Spaces and small letters don’t matter." />
           : <div className="field"><label htmlFor="parts">Parts of the recovery key, one in each line</label><textarea id="parts" value={text} onChange={(e) => setText(e.target.value)} /></div>}
@@ -169,12 +172,14 @@ export function Ask() {
 
 export const usePlaces = () => useAsk<Place[]>('places')
 export function placeMark(p: Place): [Mark, string, string] {
-  if (!p.connected) return ['off', 'Not connected', p.at.kind === 's3' ? 'It can’t be reached right now.' : 'Plug the drive in, and Iterum sees it.']
+  if (!p.connected) return ['off', 'Not connected', online(p) ? 'It can’t be reached right now.' : 'Plug the drive in, and Iterum sees it.']
   if (p.last_verified && p.last_verified >= (p.last_backup ?? 0)) return ['ok', 'Read back', `Everything new in it was read back and matched, ${ago(p.last_verified)}.`]
   if (p.newest) return ['warn', 'Not read back', 'The newest backup here was not read back yet.']
   return ['wait', 'Empty', 'No backup in it yet.']
 }
-export const placeIcon = (p: Place): IconName => (p.at.kind === 's3' ? 'cloud' : p.at.kind === 'file' ? 'file' : p.drive?.kind === 'removable' ? 'usb' : p.drive?.kind === 'network' ? 'globe' : 'disk')
+/** Reached over the internet, with a name and a secret. */
+export const online = (p: { at: Place['at'] }) => p.at.kind === 's3' || p.at.kind === 'dav'
+export const placeIcon = (p: Place): IconName => (online(p) ? 'cloud' : p.at.kind === 'file' ? 'file' : p.drive?.kind === 'removable' ? 'usb' : p.drive?.kind === 'network' ? 'globe' : 'disk')
 
 export const copy = (text: string, said = 'Copied.') => void navigator.clipboard.writeText(text).then(() => toast(said), complain)
 /** Prints a page that exists only in memory. */

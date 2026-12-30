@@ -1,6 +1,7 @@
 //! The places backups live in: a folder on a drive, a network folder, a `.iterum` file or an
 //! S3 bucket. A drive is recognised by the backup on it, never by its letter.
 
+use crate::dav;
 use crate::db::Db;
 use crate::machine::Machine;
 use crate::win;
@@ -21,6 +22,13 @@ pub enum Where {
     /// A single `.iterum` file. It can be looked into and restored from, not added to.
     File { path: PathBuf },
     S3(Bucket),
+    Dav(dav::Folder),
+}
+impl Where {
+    /// Reached over the internet, with a secret that Windows keeps.
+    pub fn is_online(&self) -> bool {
+        matches!(self, Where::S3(_) | Where::Dav(_))
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -130,6 +138,7 @@ pub fn open_store(db: &Db, m: &Machine, p: &Place) -> Result<Arc<dyn Storage>> {
         Where::Folder { .. } => Arc::new(LocalDir::new(locate(m, p).ok_or_else(missing)?)),
         Where::File { .. } => Arc::new(Archive::open(&locate(m, p).ok_or_else(missing)?)?),
         Where::S3(b) => Arc::new(S3::new(b, &secret(db, &p.id)?, p.add_only)?),
+        Where::Dav(f) => Arc::new(dav::Dav::new(f, &secret(db, &p.id)?)?),
     };
     Ok(if p.add_only { Arc::new(AddOnly(s)) } else { s })
 }
@@ -226,6 +235,16 @@ pub fn warnings(m: &Machine, p: &Place) -> Vec<String> {
     out
 }
 
+/// On this PC or in the home network, where an address without encryption is fine.
+pub fn is_near(u: &url::Url) -> bool {
+    match u.host() {
+        Some(url::Host::Domain(h)) => h == "localhost",
+        Some(url::Host::Ipv4(i)) => i.is_loopback() || i.is_private(),
+        Some(url::Host::Ipv6(i)) => i.is_loopback(),
+        None => false,
+    }
+}
+
 // ---- S3 --------------------------------------------------------------------------------
 
 static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("iterum-net").enable_all().build().expect("Windows gives a program its threads"));
@@ -247,14 +266,11 @@ impl S3 {
             s = s.with_checksum_algorithm(object_store::aws::Checksum::SHA256);
         }
         if !b.endpoint.is_empty() {
-            let local = url::Url::parse(&b.endpoint).ok().and_then(|u| u.host_str().map(|h| h == "localhost" || h.parse::<std::net::IpAddr>().is_ok_and(|i| match i {
-                std::net::IpAddr::V4(i) => i.is_loopback() || i.is_private(),
-                std::net::IpAddr::V6(i) => i.is_loopback(),
-            })));
-            if b.endpoint.starts_with("http://") && local != Some(true) {
+            let local = url::Url::parse(&b.endpoint).is_ok_and(|u| is_near(&u));
+            if b.endpoint.starts_with("http://") && !local {
                 return Err(Error::new(Code::PolicyBlocked, "this address has no encryption. Use one that starts with https://"));
             }
-            s = s.with_endpoint(b.endpoint.trim_end_matches('/')).with_allow_http(local == Some(true));
+            s = s.with_endpoint(b.endpoint.trim_end_matches('/')).with_allow_http(local);
         }
         let c = s.build().map_err(net)?;
         Ok(Self { c, b: b.clone(), next: Mutex::new(Instant::now()) })

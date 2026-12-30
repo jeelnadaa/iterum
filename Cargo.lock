@@ -2286,6 +2286,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "csv",
+ "data-encoding",
  "futures-util",
  "iterum-format",
  "junction",

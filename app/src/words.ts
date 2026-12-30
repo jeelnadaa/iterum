@@ -39,7 +39,7 @@ export const parent = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\
 
 /** What to do about each reason. The codes are the ones of SPEC.md, Appendix A. */
 export const advice: Record<string, string> = {
-  AUTH_REQUIRED: 'Prove it’s you, then try again.', ADMIN_REQUIRED: 'Say yes when Windows asks, then try again.', POLICY_BLOCKED: 'A rule of this managed PC prevents it. Only its administrator can change that.',
+  AUTH_REQUIRED: 'Prove it’s you, then try again.', ADMIN_REQUIRED: 'Say yes when Windows asks, then try again.', POLICY_BLOCKED: 'It isn’t allowed, for the reason above.',
   HARDWARE_BOUND: 'The key is locked to the old device. Register or sign in again.', APP_BOUND: 'Another app protects this. Use its own export or sync.', SESSION_NOT_PORTABLE: 'Sign in again on the new PC.',
   EXPORT_UNAVAILABLE: 'The maker offers no export. Look for another way in the app.', FORMAT_UNSUPPORTED: 'Update Iterum, or use a newer export.', VERSION_UNAVAILABLE: 'Choose another version, or attach an installer you have.',
   SOURCE_UNTRUSTED: 'Get a copy from its maker.', LICENSE_REQUIRED: 'Activate it on the maker’s page.', INCOMPATIBLE_HARDWARE: 'Look for the right driver, add it anyway, or skip it.',

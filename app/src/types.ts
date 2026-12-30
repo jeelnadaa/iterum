@@ -27,7 +27,7 @@ export interface State {
 }
 export interface Known { id: Id; time: number; name: string; computer: string; user: string; files: number; bytes: number; problems: number; stats: any; roots: any; verified: number | null; damaged: string[] }
 export interface Backup extends Known { place: Id; place_name: string; pinned: boolean; trashed: number | null; copies: number }
-export type At = { kind: 'folder' | 'file'; path: string } | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix: string; key_id: string; limit?: number }
+export type At = { kind: 'folder' | 'file'; path: string } | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix: string; key_id: string; limit?: number } | { kind: 'dav'; url: string; user: string }
 export interface Place {
   id: Id; name: string; at: At; cloud: string | null; path: string; connected: boolean; open: boolean; remembered: boolean; imported: boolean; needs_secret: boolean; secret?: string
   free: number | null; total: number | null; drive: { letter: string; label: string; windows: boolean; kind: string } | null; erased: boolean; warnings: string[]; backups: number; newest: Known | null

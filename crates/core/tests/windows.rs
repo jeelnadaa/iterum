@@ -72,7 +72,18 @@ fn the_helper_does_its_work_as_administrator() {
     assert!(!on());
 
     assert_eq!(h.admin(&Op::Feature { name: "SMB1Protocol".into(), on: true }).unwrap_err().code, iterum_core::format::Code::PolicyBlocked, "the list also counts on this side");
-    println!("restore point: {:?}", h.admin(&Op::RestorePoint));
+    // Windows Server has none. Where they are on, the point has to be in Windows' own list afterwards.
+    let listed = || ps("@(Get-ComputerRestorePoint | Where-Object Description -eq 'Before an Iterum restore').Count");
+    match h.admin(&Op::RestorePoint) {
+        Ok(v) => {
+            println!("restore point: {v}");
+            assert_eq!(v["made"] == true, listed() == "1", "{v}");
+            // A second one within a day is not made, and that is said.
+            let v = h.admin(&Op::RestorePoint).unwrap();
+            assert!(v["made"] == false && v["earlier"].as_str().is_some_and(|t| t.starts_with("20")), "{v}");
+        }
+        Err(e) => println!("no restore point: {}", e.message),
+    }
 }
 
 #[test]
@@ -166,7 +177,7 @@ fn real_apps_and_a_linux_leave_and_come_back() {
     }
     println!("{ours:#?}");
     if linux.is_some() {
-        assert!(ours[2]["facts"]["version"] == 1 && ours[2]["bytes"].as_u64() > Some(1 << 20), "{}", ours[2]);
+        assert!(ours[2]["facts"]["version"] == 2 && ours[2]["bytes"].as_u64() > Some(1 << 20), "{}", ours[2]);
     }
     assert!(ours[..2].iter().all(|i| i["source"]["kind"] == "winget"), "WinGet can bring both back");
     // Only these come along. Everything else on this PC belongs to GitHub.
@@ -225,4 +236,317 @@ fn real_apps_and_a_linux_leave_and_come_back() {
         assert!(!run("wsl.exe", &["--list", "--quiet"]).both().replace('\0', "").contains(distro));
     }
     app.0.close();
+}
+
+// ---- keys --------------------------------------------------------------------------------------
+
+fn ps(script: &str) -> String {
+    let r = run("powershell.exe", &["-NoProfile", "-NonInteractive", "-Command", &format!("$ErrorActionPreference='Stop'; {script}")]);
+    assert!(r.ok(), "{script}");
+    r.out.trim().to_string()
+}
+const PASS: &str = "correct horse battery";
+
+#[test]
+#[ignore = "changes this PC"]
+fn keys_open_what_they_opened_before() {
+    let h = here();
+    let m = Machine::here();
+    let d = tempfile::tempdir().unwrap();
+    let home = m.profile().to_path_buf();
+    let cert = |name: &str, more: &str| ps(&format!(r"(New-SelfSignedCertificate -Subject 'CN={name}' -CertStoreLocation Cert:\CurrentUser\My {more}).Thumbprint"));
+    let sign = cert("Iterum Test Signer", "-Type CodeSigningCert");
+    let stuck = cert("Iterum Test Stuck", "-Type CodeSigningCert -KeyExportPolicy NonExportable");
+
+    // A file that Windows encrypts for this account. Windows makes the certificate for it.
+    let mine = home.join(r"Documents\sealed.txt");
+    fs::create_dir_all(mine.parent().unwrap()).unwrap();
+    fs::write(&mine, "only for me").unwrap();
+    assert!(run("cipher.exe", &["/e", "/a", mine.to_str().unwrap()]).ok());
+    let efs: Vec<String> = iterum_core::certs::list().into_iter().filter(|c| c.has(iterum_core::certs::EFS)).map(|c| c.thumb).collect();
+    println!("EFS certificates: {efs:?}");
+    assert_eq!(efs.len(), 1);
+
+    // An SSH key made by OpenSSH itself, and a GPG key made by GPG.
+    let ssh = home.join(".ssh");
+    fs::create_dir_all(&ssh).unwrap();
+    let id = ssh.join("id_iterum_test");
+    assert!(run("ssh-keygen", &["-q", "-t", "ed25519", "-C", "sam@example.com", "-N", "", "-f", id.to_str().unwrap()]).ok());
+    let public = |p: &Path| win::run("ssh-keygen", &["-y", "-P", "", "-f", p.to_str().unwrap()], LONG).unwrap();
+    let was = public(&id);
+    assert!(was.ok(), "{was:?}");
+    let gpg = iterum_core::keys::gpg_program();
+    println!("GPG: {gpg:?}");
+    let gpg_run = |a: &[&str]| run(gpg.as_ref().unwrap().to_str().unwrap(), a);
+    let prints = || -> Vec<String> { gpg_run(&["--batch", "--list-secret-keys", "--with-colons"]).out.lines().filter(|l| l.starts_with("fpr:")).map(|l| l.split(':').nth(9).unwrap().to_string()).collect() };
+    if gpg.is_some() {
+        assert!(gpg_run(&["--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--quick-generate-key", "Sam Test <sam@example.com>", "default", "default", "never"]).ok());
+    }
+    let gpg_was = if gpg.is_some() { prints() } else { vec![] };
+
+    let app = App(Engine::open(&d.path().join("data"), Arc::new(h), Box::new(|_, _| {})).unwrap());
+    app.ask("settings_change", json!({ "with": { "looking": { "online": false } } }));
+    app.ask("vault_create", json!({ "password": PASS }));
+    app.job("scan", json!({}));
+    let keys = || app.ask("keys", json!({}))["here"].as_array().unwrap().clone();
+    let all = keys();
+    let by = |f: &dyn Fn(&Value) -> bool| all.iter().find(|k| f(k)).cloned().unwrap_or_else(|| panic!("not found among {:#?}", all.iter().map(|k| (&k["name"], &k["key"]["what"])).collect::<Vec<_>>()));
+    let thumb = |t: &str| { let t = t.to_lowercase(); by(&move |k| k["key"]["thumb"].as_str().unwrap_or("").to_lowercase() == t) };
+    let mut ours = vec![thumb(&sign), thumb(&efs[0]), by(&|k| k["name"].as_str().unwrap().starts_with("id_iterum_test"))];
+    assert_eq!(thumb(&stuck)["state"], "stuck", "what Windows never gives out is said");
+    if gpg.is_some() {
+        ours.push(by(&|k| k["key"]["sort"] == "gpg"));
+        assert!(ours[3]["name"].as_str().unwrap().contains("sam@example.com"), "{:#}", ours[3]);
+    }
+    let r = app.ask("keys_keep", json!({ "ids": ours.iter().map(|k| &k["id"]).collect::<Vec<_>>() }));
+    assert_eq!((r["kept"].as_u64(), r["failed"].as_array().unwrap().len()), (Some(ours.len() as u64), 0), "{r:#}");
+
+    // All of them are gone, as after a reset.
+    for t in [&sign, &efs[0]] {
+        ps(&format!(r"Remove-Item Cert:\CurrentUser\My\{t} -DeleteKey"));
+    }
+    run("cipher.exe", &["/flushcache"]);
+    println!("without its certificate the sealed file says {:?}", fs::read_to_string(&mine));
+    fs::remove_file(&id).unwrap();
+    fs::remove_file(ssh.join("id_iterum_test.pub")).unwrap();
+    if gpg.is_some() {
+        run("gpgconf", &["--kill", "all"]);
+        let at = PathBuf::from(ours[3]["key"]["root"].as_str().unwrap());
+        fs::rename(&at, at.with_extension("away")).unwrap();
+        // Another key is here already. It has to stay.
+        assert!(gpg_run(&["--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--quick-generate-key", "Robin Test <robin@example.com>", "default", "default", "never"]).ok());
+    }
+
+    let back = app.ask("keys", json!({}))["back"].as_array().unwrap().clone();
+    assert_eq!(back.len(), ours.len());
+    for b in &back {
+        assert_eq!(b["state"], "missing", "{b:#}");
+        let r = app.ask("keys_back", json!({ "entry": b["entry"] }));
+        println!("{r:#}");
+        assert_eq!(r["state"], "here");
+    }
+
+    // Every one does its work again.
+    run("cipher.exe", &["/flushcache"]);
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "only for me", "Windows opens the file again");
+    let script = d.path().join("hello.ps1");
+    fs::write(&script, "'hello'").unwrap();
+    assert_eq!(ps(&format!(r"(Set-AuthenticodeSignature '{}' (Get-Item Cert:\CurrentUser\My\{sign})).SignerCertificate.Thumbprint", script.display())).to_uppercase(), sign.to_uppercase());
+    let now = public(&id);
+    assert!(now.ok() && now.out.split(' ').take(2).eq(was.out.split(' ').take(2)), "OpenSSH takes the key: {now:?}");
+    let text = fs::read(&id).unwrap();
+    let open = ssh.join("id_open");
+    fs::write(&open, text).unwrap();
+    assert!(run("icacls", &[open.to_str().unwrap(), "/grant", "*S-1-1-0:R"]).ok());
+    println!("a key that everybody can read: {:?}", public(&open));
+    if gpg.is_some() {
+        let now = prints();
+        assert!(gpg_was.iter().all(|p| now.contains(p)) && now.len() > gpg_was.len(), "{gpg_was:?} {now:?}");
+        let note = d.path().join("note.txt");
+        fs::write(&note, "signed").unwrap();
+        assert!(gpg_run(&["--batch", "--yes", "--local-user", &gpg_was[0], "--detach-sign", &note.to_str().unwrap().replace('\\', "/")]).ok());
+    }
+    app.0.close();
+}
+
+// ---- an old drive ------------------------------------------------------------------------------
+
+#[test]
+#[ignore = "changes this PC"]
+fn an_old_drive_with_real_records_is_read() {
+    let h = here();
+    let d = tempfile::tempdir().unwrap();
+    let vhd = d.path().join("old.vhdx");
+    let part = |text: String| {
+        let f = d.path().join("diskpart.txt");
+        fs::write(&f, text).unwrap();
+        assert!(run("diskpart.exe", &["/s", f.to_str().unwrap()]).ok());
+    };
+    let file = vhd.display();
+    part(format!("create vdisk file=\"{file}\" maximum=4000 type=expandable\nselect vdisk file=\"{file}\"\nattach vdisk\ncreate partition primary\nformat fs=ntfs quick label=OLDPC\nassign letter=R\n"));
+    // The registry of this very Windows, as the old one would have left it.
+    let config = Path::new(r"R:\Windows\System32\config");
+    fs::create_dir_all(config).unwrap();
+    let me = Path::new(r"R:\Users\sam");
+    fs::create_dir_all(me.join("Documents")).unwrap();
+    fs::write(me.join(r"Documents\novel.txt"), "chapter one").unwrap();
+    for (from, to) in [("HKLM\\SOFTWARE", config.join("SOFTWARE")), ("HKLM\\SYSTEM", config.join("SYSTEM")), ("HKCU", me.join("NTUSER.DAT"))] {
+        assert!(run("reg.exe", &["save", from, to.to_str().unwrap(), "/y"]).ok());
+    }
+
+    let app = App(Engine::open(&d.path().join("data"), Arc::new(h), Box::new(|_, _| {})).unwrap());
+    app.ask("settings_change", json!({ "with": { "looking": { "online": false } } }));
+    let found = app.ask("rescue_find", json!({}));
+    println!("{found:#}");
+    let old = found["found"].as_array().unwrap().iter().find(|o| o["root"].as_str().unwrap().starts_with("R:")).expect("the old drive is seen").clone();
+    assert_eq!(old["computer"].as_str().unwrap().to_uppercase(), std::env::var("COMPUTERNAME").unwrap().to_uppercase());
+    assert!(old["windows"].as_str().unwrap().contains("Windows"), "{old:#}");
+    let who = old["people"].as_array().unwrap().iter().find(|p| p["name"] == "sam").unwrap().clone();
+    let n = app.job("rescue_open", json!({ "root": old["root"], "profile": who["profile"] }));
+    println!("{n:#}");
+    let items = app.ask("found", json!({ "from": "old" }))["items"].as_array().unwrap().clone();
+    let apps = items.iter().filter(|i| i["kind"] == "app").count();
+    println!("{apps} apps, {} things", items.len());
+    assert!(apps > 10, "the list of apps comes out of the old registry");
+    let docs = items.iter().find(|i| i["id"] == "folder:documents").unwrap_or_else(|| panic!("{:#?}", items.iter().map(|i| &i["id"]).collect::<Vec<_>>()));
+    app.ask("choose", json!({ "ids": items.iter().map(|i| &i["id"]).collect::<Vec<_>>(), "on": false, "from": "old" }));
+    app.ask("choose", json!({ "ids": [docs["id"]], "on": true, "from": "old" }));
+    let place = app.ask("place_new", json!({ "at": { "kind": "folder", "path": d.path().join("saved") }, "passphrase": PASS }))["place"]["id"].clone();
+    let b = app.job("backup", json!({ "place": place, "from": "old" }));
+    assert!(b["good"] == true && b["problem_count"] == 0, "{b:#}");
+    let hit = app.ask("look_search", json!({ "place": place, "text": "novel" }))[0].clone();
+    assert_eq!(app.ask("look_preview", json!({ "place": place, "location": hit["location"], "path": hit["path"] }))["text"], "chapter one");
+    app.0.close();
+    // Windows may have let go of it by itself already.
+    fs::write(d.path().join("diskpart.txt"), format!("select vdisk file=\"{file}\"\ndetach vdisk\n")).unwrap();
+    run("diskpart.exe", &["/s", d.path().join("diskpart.txt").to_str().unwrap()]);
+}
+
+// ---- files that are only online ----------------------------------------------------------------
+
+mod cloud {
+    //! The smallest possible OneDrive: one folder, one file, and the bytes when somebody opens it.
+    use std::ffi::c_void;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use windows::Win32::Foundation::NTSTATUS;
+    use windows::Win32::Storage::CloudFilters::*;
+    use windows::Win32::Storage::FileSystem::FILE_BASIC_INFO;
+    use windows::core::{GUID, HSTRING, PCWSTR, w};
+
+    pub static BYTES: [u8; 9000] = [b'c'; 9000];
+    pub static ASKED: AtomicU32 = AtomicU32::new(0);
+
+    unsafe extern "system" fn fetch(i: *const CF_CALLBACK_INFO, _: *const CF_CALLBACK_PARAMETERS) {
+        ASKED.fetch_add(1, Ordering::SeqCst);
+        let i = unsafe { &*i };
+        let op = CF_OPERATION_INFO { StructSize: size_of::<CF_OPERATION_INFO>() as u32, Type: CF_OPERATION_TYPE_TRANSFER_DATA, ConnectionKey: i.ConnectionKey, TransferKey: i.TransferKey, RequestKey: i.RequestKey, ..Default::default() };
+        let data = CF_OPERATION_PARAMETERS_0_0 { CompletionStatus: NTSTATUS(0), Buffer: BYTES.as_ptr() as *const c_void, Offset: 0, Length: BYTES.len() as i64, ..Default::default() };
+        let mut p = CF_OPERATION_PARAMETERS { ParamSize: (std::mem::offset_of!(CF_OPERATION_PARAMETERS, Anonymous) + size_of::<CF_OPERATION_PARAMETERS_0_0>()) as u32, Anonymous: CF_OPERATION_PARAMETERS_0 { TransferData: data } };
+        println!("the cloud was asked for the file: {:?}", unsafe { CfExecute(&op, &mut p) });
+    }
+    pub fn make(root: &Path, file: &str) {
+        let (at, name) = (HSTRING::from(root.as_os_str()), HSTRING::from(file));
+        let who = b"iterum-test";
+        let r = CF_SYNC_REGISTRATION { StructSize: size_of::<CF_SYNC_REGISTRATION>() as u32, ProviderName: w!("Iterum Test"), ProviderVersion: w!("1"), SyncRootIdentity: who.as_ptr() as _, SyncRootIdentityLength: who.len() as u32, ProviderId: GUID::from_u128(0x5f0b_11de_a2b4_4d3c_9a55_1c2d_3e4f_5a6b), ..Default::default() };
+        let mut p = CF_SYNC_POLICIES { StructSize: size_of::<CF_SYNC_POLICIES>() as u32, ..Default::default() };
+        p.Hydration.Primary = CF_HYDRATION_POLICY_FULL;
+        p.Population.Primary = CF_POPULATION_POLICY_ALWAYS_FULL;
+        unsafe { CfRegisterSyncRoot(&at, &r, &p, CF_REGISTER_FLAG_NONE) }.unwrap();
+        let mut one = CF_PLACEHOLDER_CREATE_INFO { RelativeFileName: PCWSTR(name.as_ptr()), FileIdentity: who.as_ptr() as _, FileIdentityLength: who.len() as u32, Flags: CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC, ..Default::default() };
+        let t = 133_800_000_000_000_000;
+        one.FsMetadata = CF_FS_METADATA { BasicInfo: FILE_BASIC_INFO { CreationTime: t, LastAccessTime: t, LastWriteTime: t, ChangeTime: t, FileAttributes: 0x80 }, FileSize: BYTES.len() as i64 };
+        unsafe { CfCreatePlaceholders(&at, std::slice::from_mut(&mut one), CF_CREATE_FLAG_NONE, None) }.unwrap();
+        one.Result.ok().unwrap();
+    }
+    pub fn connect(root: &Path) -> CF_CONNECTION_KEY {
+        let table = [CF_CALLBACK_REGISTRATION { Type: CF_CALLBACK_TYPE_FETCH_DATA, Callback: Some(fetch) }, CF_CALLBACK_REGISTRATION { Type: CF_CALLBACK_TYPE_NONE, Callback: None }];
+        unsafe { CfConnectSyncRoot(&HSTRING::from(root.as_os_str()), table.as_ptr(), None, CF_CONNECT_FLAG_NONE) }.unwrap()
+    }
+    pub fn end(root: &Path, k: CF_CONNECTION_KEY) {
+        unsafe {
+            CfDisconnectSyncRoot(k).unwrap();
+            CfUnregisterSyncRoot(&HSTRING::from(root.as_os_str())).unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "changes this PC"]
+fn a_file_that_is_only_online_is_fetched_only_on_a_yes() {
+    use iterum_core::backup::{self, Job, JobRoot};
+    use iterum_core::format::{Repo, crypto::Kdf, store::LocalDir, tree::NodeKind};
+    use std::sync::atomic::Ordering;
+    let _ = here();
+    let m = Machine::here();
+    let d = tempfile::tempdir_in(m.profile()).unwrap();
+    let root = d.path().join("Test Cloud");
+    fs::create_dir_all(&root).unwrap();
+    cloud::make(&root, "photo.raw");
+    fs::write(root.join("here.txt"), "on this PC").unwrap();
+    let repo = Arc::new(Repo::init(Arc::new(LocalDir::new(d.path().join("b"))), "p", Kdf::with_cost(Kdf::MIN_MEMORY_KIB, 1)).unwrap().0);
+    let save = |yes: bool| {
+        let j = Job { roots: vec![JobRoot { location: "loc:cloud".into(), name: "Cloud".into(), path: root.clone(), ..Default::default() }], download_cloud: yes, ..Default::default() };
+        let (s, problems) = backup::run(&repo, &m, &j, &Default::default(), &|_| {}).unwrap();
+        let n = repo.tree(&s.roots[0].tree).unwrap().nodes.iter().find(|n| n.name == "photo.raw").unwrap().clone();
+        (n, problems)
+    };
+    let (n, p) = save(false);
+    assert_eq!((n.kind, n.size, p.len(), cloud::ASKED.load(Ordering::SeqCst)), (NodeKind::CloudOnly, 9000, 0, 0), "nothing is downloaded behind somebody's back");
+    // The cloud program is not running: that is a problem with a name, not a crash and not a success.
+    let (n, p) = save(true);
+    println!("without the cloud program: {p:?}");
+    assert!(!n.is_saved() && p.len() == 1, "{n:?}");
+    let k = cloud::connect(&root);
+    let (n, p) = save(true);
+    assert!(n.is_saved() && n.kind == NodeKind::File && p.is_empty() && cloud::ASKED.load(Ordering::SeqCst) > 0, "{n:?} {p:?}");
+    let bytes: Vec<u8> = n.content.iter().flat_map(|c| repo.chunk(c).unwrap().to_vec()).collect();
+    assert!(bytes == cloud::BYTES);
+    cloud::end(&root, k);
+}
+
+// ---- Chocolatey and Scoop ----------------------------------------------------------------------
+
+#[test]
+#[ignore = "changes this PC"]
+fn chocolatey_and_scoop_bring_their_apps_back() {
+    let h = here();
+    let m = Machine::here();
+    let d = tempfile::tempdir().unwrap();
+    assert!(run("choco", &["install", "hexyl", "-y", "--no-progress"]).ok());
+    let script = d.path().join("scoop.ps1");
+    ps(&format!("Invoke-RestMethod https://get.scoop.sh -OutFile '{0}'; Set-ExecutionPolicy -Scope Process Bypass -Force; & '{0}' -RunAsAdmin", script.display()));
+    assert!(run("scoop", &["install", "main/hyperfine"]).ok());
+    let (hexyl, hyperfine) = (m.folder("program_data").unwrap().join(r"chocolatey\lib\hexyl"), m.profile().join(r"scoop\apps\hyperfine\current\hyperfine.exe"));
+    assert!(hexyl.is_dir() && hyperfine.is_file());
+
+    let app = App(Engine::open(&d.path().join("data"), Arc::new(h), Box::new(|_, _| {})).unwrap());
+    app.ask("settings_change", json!({ "with": { "looking": { "online": false } } }));
+    let place = app.ask("place_new", json!({ "at": { "kind": "folder", "path": d.path().join("usb") }, "passphrase": PASS, "remember": true }))["place"]["id"].clone();
+    app.job("scan", json!({}));
+    let all = app.found();
+    ps("Get-ChildItem $HOME\\scoop\\apps\\hyperfine\\current | Format-Table Name,Length; Get-Content $HOME\\scoop\\apps\\hyperfine\\current\\install.json");
+    println!("profile {:?}, {:#?}", m.profile(), all.iter().filter(|i| i["id"].as_str().unwrap().contains("hyperfine")).collect::<Vec<_>>());
+    let ours: Vec<Value> = ["hexyl", "hyperfine", "chocolatey", "scoop"].iter().map(|n| all.iter().find(|i| i["name"].as_str().unwrap().to_lowercase() == *n && i["kind"] == "app").unwrap_or_else(|| panic!("{n} was not found")).clone()).collect();
+    println!("{ours:#?}");
+    assert!(ours[0]["source"]["kind"] == "choco" && ours[1]["source"]["kind"] == "scoop");
+    app.ask("choose", json!({ "ids": all.iter().map(|i| &i["id"]).collect::<Vec<_>>(), "on": false }));
+    app.ask("choose", json!({ "ids": ours.iter().map(|i| &i["id"]).collect::<Vec<_>>(), "on": true }));
+    let b = app.job("backup", json!({ "place": place }));
+    assert!(b["good"] == true, "{b:#}");
+    assert!(run("choco", &["uninstall", "hexyl", "-y"]).ok() && run("scoop", &["uninstall", "hyperfine"]).ok());
+    assert!(!hexyl.exists() && !hyperfine.exists());
+
+    app.job("restore_look", json!({ "place": place }));
+    let p = app.ask("plan", json!({ "request": { "conflict": "keep", "destinations": {} } }));
+    assert_eq!(p["questions"], json!([]), "{p:#}");
+    let done = app.job("restore_start", json!({ "hash": p["hash"] }));
+    println!("{:#}", app.ask("restore_rows", json!({ "run": done["run"] })));
+    assert!(hexyl.is_dir() && hyperfine.is_file(), "both are back");
+    app.job("undo", json!({ "run": done["run"] }));
+    println!("{:#}", app.ask("restore_rows", json!({ "run": done["run"] })));
+    assert!(!hexyl.exists() && !hyperfine.exists(), "and gone again");
+    app.0.close();
+}
+
+// ---- Docker ------------------------------------------------------------------------------------
+
+#[test]
+#[ignore = "changes this PC, and needs Docker with Linux containers"]
+fn a_docker_volume_comes_back() {
+    let h = here();
+    let docker = |a: &[&str]| run("docker", a);
+    assert!(docker(&["version"]).ok());
+    assert!(docker(&["volume", "create", "iterum-test"]).ok());
+    let inside = |script: &str| docker(&["run", "--rm", "-v", "iterum-test:/v", "busybox", "sh", "-c", script]).ok();
+    assert!(inside("mkdir -p /v/db && echo rows > /v/db/table && ln -s table /v/db/link && chown -R 999:998 /v/db && chmod 700 /v/db && chmod 600 /v/db/table"));
+    let d = tempfile::tempdir().unwrap();
+    let to = d.path().join("volume");
+    iterum_core::save::volume_out(&h, "iterum-test", &to).unwrap();
+    println!("saved: {:?}", fs::read_dir(&to).unwrap().flatten().map(|e| (e.file_name(), e.metadata().unwrap().len())).collect::<Vec<_>>());
+    assert!(docker(&["volume", "rm", "iterum-test"]).ok());
+    iterum_core::save::volume_in(&h, "iterum-test", &to).unwrap();
+    assert!(inside("grep -q rows /v/db/table"), "the content is back");
+    assert!(inside("test \"$(stat -c %a:%u:%g /v/db /v/db/table | tr '\\n' ' ')\" = '700:999:998 600:999:998 ' && test -L /v/db/link"), "with owners, permissions and links, or a database would not start");
+    assert!(docker(&["ps", "-aq"]).out.trim().is_empty(), "no container is left behind");
 }

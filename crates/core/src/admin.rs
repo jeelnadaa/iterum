@@ -153,8 +153,15 @@ pub fn perform(m: &Machine, op: &Op) -> Result<Value> {
             powershell(&format!("Get-WmiObject Win32_ShadowCopy|Where-Object ID -eq '{id}'|ForEach-Object {{$_.Delete()}}")).map(|_| Value::Null)
         }
         Op::RestorePoint => {
-            let r = powershell("Checkpoint-Computer -Description 'Before an Iterum restore' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop")?;
-            if r.ok() && r.err.trim().is_empty() { Ok(Value::Null) } else { Err(Error::new(Code::PolicyBlocked, "Windows did not make a restore point. System Protection may be off, or there is already one from today")) }
+            // Within 24 hours of the last one Windows makes none and only mumbles about it. So look at what is there.
+            let r = powershell("$last = { @(Get-ComputerRestorePoint) | Sort-Object SequenceNumber | Select-Object -Last 1 }; $was = & $last; \
+                Checkpoint-Computer -Description 'Before an Iterum restore' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction SilentlyContinue; $now = & $last; \
+                if (!$now) { exit 1 }; if (!$was -or $now.SequenceNumber -ne $was.SequenceNumber) { 'made' } else { [Management.ManagementDateTimeConverter]::ToDateTime($now.CreationTime).ToString('yyyy-MM-dd HH:mm') }")?;
+            match r.out.trim() {
+                "made" if r.ok() => Ok(json!({ "made": true })),
+                earlier if r.ok() && !earlier.is_empty() => Ok(json!({ "made": false, "earlier": earlier })),
+                _ => Err(Error::new(Code::PolicyBlocked, "Windows did not make a restore point. System Protection may be off")),
+            }
         }
     }
 }
