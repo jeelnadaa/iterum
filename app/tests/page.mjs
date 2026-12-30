@@ -54,6 +54,8 @@ class App {
     page.on('crash', () => this.tell('the page crashed')); page.on('close', () => this.tell('the page closed')); browser.on('disconnected', () => this.tell('the browser part is gone'))
     page.on('pageerror', (e) => this.wrong.push(`${page.url()}: ${e.stack ?? e}`))
     page.on('console', (m) => { if (m.type() === 'error') this.wrong.push(`${page.url()}: ${m.text()}`) })
+    // `ITERUM_SLOW=6` makes the page six times slower, much like the machines of GitHub.
+    if (process.env.ITERUM_SLOW) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.ITERUM_SLOW })
     await page.locator('h1').first().waitFor()
   }
   /** Gives back what ends the browser part of this window, and of no other, as if it had crashed. */

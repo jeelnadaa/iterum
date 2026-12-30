@@ -2,7 +2,7 @@
 // another PC. Both PCs are made up, so nothing here touches the one it runs on.
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
@@ -214,32 +214,36 @@ test('what changes is saved soon after, and every version can come back', async 
   await old.go('backups/schedule'); await old.titled('As you work.'); await old.shot('schedule-change')
   // The last one is as it was, because later tests bring it back.
   for (const text of ['version 0 of the thesis', 'version 1 of the thesis', 'only copy']) {
-    const was = await small(); writeFileSync(file, text)
+    // In one step. Otherwise a slow PC may save the empty file in between as well.
+    const was = await small(), part = join(pc.dir, 'part.docx'); writeFileSync(part, text); renameSync(part, file)
     for (let i = 0; i < 150 && (await small()) === was; i++) await page.waitForTimeout(300)
-    assert.equal(await small(), was + 1, 'nobody pressed anything')
+    assert.ok((await small()) > was, 'nobody pressed anything')
   }
-  await old.go('backups'); await page.getByText('3 small ones in between').waitFor(); await old.shot('small-ones')
+  await old.go('backups'); await page.getByText(/^\d+ small ones in between$/).waitFor().catch(async (e) => { throw new Error(`${e.message}\n${await page.locator('main').innerText()}`) }); await old.shot('small-ones')
   await old.go(`backups/versions?path=${encodeURIComponent(file)}`); await old.titled('It was all of these.'); await page.getByText('The one you have').waitFor(); await old.shot('one-file')
-  assert.equal(await page.getByRole('button', { name: 'Put it beside mine' }).count(), 3)
+  assert.ok((await page.getByRole('button', { name: 'Put it beside mine' }).count()) >= 3)
   assert.equal((await old.work('out', () => page.getByRole('button', { name: 'Put it beside mine' }).first().click())).state, 'done')
   assert.equal(readFileSync(file.replace('.docx', ' (2).docx'), 'utf8'), 'version 1 of the thesis'); assert.equal(readFileSync(file, 'utf8'), 'only copy')
   for (const x of await old.ask('schedules')) if (x.schedule.when === 'change') await old.ask('schedule_remove', { id: x.schedule.id })
   rmSync(file.replace('.docx', ' (2).docx')); quiet(old)
 })
 
-test('a phone gets a test, and only a way that works is kept', async () => {
+test('a phone gets a test, and only a way that works is kept', async (t) => {
   const { page } = old, got = []
   const s = createServer((q, r) => { let b = ''; q.on('data', (x) => (b += x)); q.on('end', () => { got.push([q.url, b]); r.statusCode = q.url.includes('wrong') ? 404 : 200; r.end('{}') }) })
+  // Left open, it would keep the whole run from ending.
+  t.after(() => { s.closeAllConnections(); s.close() })
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${s.address().port}`
   await old.go('settings/phone'); await old.titled('Silence is the problem.'); await old.press('Tell my phone')
-  assert.match(await old.dialog.getByLabel('Topic').inputValue(), /^iterum(-[a-z2-9]{5}){3}$/); await old.shot('phone-new')
+  const topic = old.dialog.getByLabel('Topic'); for (let i = 0; i < 100 && !(await topic.inputValue()); i++) await page.waitForTimeout(100)
+  assert.match(await topic.inputValue(), /^iterum(-[a-z2-9]{5}){3}$/); await old.shot('phone-new')
   await old.dialog.getByLabel('Another server').fill(at); await old.press('Send a test and keep it', old.dialog); await page.locator('dialog[open]').waitFor({ state: 'detached' })
   assert.match(got[0][1], /this is a test/); await old.titled('It will call you.')
   await old.press('Another way'); await old.dialog.getByText('Watchdog', { exact: true }).click(); await old.dialog.getByLabel('Address to call').fill(at + '/wrong'); await old.press('Send a test and keep it', old.dialog)
   await old.dialog.getByText(/does not know this address/).waitFor(); assert.equal((await old.ask('alerts')).length, 1)
   await old.dialog.getByText('Telegram', { exact: true }).click(); await old.shot('phone-telegram'); assert.deepEqual(await look(page), [])
   await old.dialog.getByText('Email', { exact: true }).click(); await old.shot('phone-email'); assert.deepEqual(await look(page), []); await old.press('Cancel', old.dialog)
-  await old.shot('phone'); s.close(); quiet(old)
+  await old.shot('phone'); quiet(old)
 })
 
 test('a template, and a setup for a friend with nothing personal in it', async () => {

@@ -89,7 +89,7 @@ jobs:
         run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v iterum.exe /d "--remote-debugging-port=0" /f
       - name: The installed window, clicked through
         run: npm run test -w iterum
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           ITERUM_EXE: C:\Program Files\Iterum\iterum.exe
           ITERUM_MADE_UP: ${{ github.workspace }}\tools\release\examples\made_up.exe

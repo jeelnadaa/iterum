@@ -31,7 +31,7 @@ cargo build -p iterum-core --example made_up
 npm run test -w iterum
 ```
 
-`ITERUM_SHOTS=<folder>` keeps pictures. `ITERUM_EXE` tests another build.
+`ITERUM_SHOTS=<folder>` keeps pictures. `ITERUM_EXE` tests another build. `ITERUM_SLOW=6` slows the page down, as on GitHub's machines.
 
 ## Online storage
 
