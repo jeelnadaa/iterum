@@ -109,13 +109,25 @@ jobs:
       TAG: v${{ needs.build.outputs.version }}
       COMMIT: ${{ github.event.workflow_run.head_sha }}
     steps:
+      # GitHub lets no workflow tag a commit whose workflows differ from those on main. When they changed
+      # while this ran, the push that changed them brings the next release, with everything from this one.
+      - name: Has main moved on?
+        id: main
+        run: |
+          n=$(gh api "repos/$GH_REPO/compare/$COMMIT...main" --jq '[.files[]?.filename | select(startswith(".github/workflows/"))] | length')
+          if [ "$n" != 0 ]; then echo "::notice::$TAG is not published. A newer push changed the workflows and releases all of this."; fi
+          echo "moved=$n" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.main.outputs.moved == '0'
         with: { name: release, path: publish }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.main.outputs.moved == '0'
         with: { name: tools, path: tools }
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.main.outputs.moved == '0'
         with: { subject-path: 'publish/*' }
       - name: Upload as a draft, compare, then publish
+        if: steps.main.outputs.moved == '0'
         run: |
           (cd publish && sha256sum -c SHA256SUMS.txt)
           gh release create "$TAG" --draft --target "$COMMIT" --title "Iterum ${TAG#v}" --notes-file tools/notes.md publish/*

@@ -36,7 +36,7 @@ test('the first run: hand, look, passphrase, key', async () => {
   // On a PC in use a hint can close again, for example when another window comes to the front.
   const tip = page.locator('.tip:popover-open', { hasText: 'Tick the box' }), box = await page.locator('.panel input[type=checkbox]').boundingBox()
   let t = null
-  for (let n = 0; n < 6 && !t; n++) { await page.mouse.move(5, 5); await go.hover(); await tip.waitFor({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(800); t = await tip.boundingBox({ timeout: 500 }).catch(() => null) }
+  for (let n = 0; n < 6 && !t; n++) { await page.mouse.move(5, 5); await go.hover(); await tip.waitFor({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(800); t = await tip.boundingBox({ timeout: 5000 }).catch(() => null) }
   await old.shot('hint'); assert.ok(t, 'the hint shows')
   assert.ok(t.x > box.x + box.width || t.x + t.width < box.x || t.y > box.y + box.height || t.y + t.height < box.y, 'the hint covers the box')
   await page.locator('.panel input[type=checkbox]').check()
