@@ -18,7 +18,7 @@ pub struct Schedule {
     pub id: String,
     pub place: String,
     pub on: bool,
-    /// `daily`, `weekly` or `connected`.
+    /// `daily`, `weekly`, `connected`, or `change`: a whole one every day, and what changes soon after it did.
     pub when: String,
     pub hour: u32,
     pub minute: u32,
@@ -26,6 +26,8 @@ pub struct Schedule {
     pub day: u32,
     /// Wait until nobody has touched the PC for this long.
     pub idle_minutes: u64,
+    /// Only for `change`: how long it has to be quiet first.
+    pub after_minutes: u64,
     pub mains_only: bool,
     pub unmetered_only: bool,
     /// Why it does not run although it is on.
@@ -99,17 +101,19 @@ pub fn due(s: &Schedule, n: &Moment) -> Due {
     if !time {
         return Due::No;
     }
-    let waits = |w: &str| Due::Waits { why: w.into() };
+    let idle = (s.idle_minutes > 0 && n.idle < s.idle_minutes * 60).then_some("It waits until nobody uses the PC.");
+    hindered(s, n).or(idle).map_or(Due::Yes, |w| Due::Waits { why: w.into() })
+}
+/// What keeps anything from being saved there right now.
+pub fn hindered(s: &Schedule, n: &Moment) -> Option<&'static str> {
     if !n.reachable.contains(&s.place) {
-        waits("Its place is not connected.")
+        Some("Its place is not connected.")
     } else if s.mains_only && n.on_battery {
-        waits("It waits until the PC is plugged in.")
+        Some("It waits until the PC is plugged in.")
     } else if s.unmetered_only && n.metered {
-        waits("It waits for a connection without a data limit.")
-    } else if s.idle_minutes > 0 && n.idle < s.idle_minutes * 60 {
-        waits("It waits until nobody uses the PC.")
+        Some("It waits for a connection without a data limit.")
     } else {
-        Due::Yes
+        None
     }
 }
 
@@ -145,6 +149,8 @@ pub struct Facts<'a> {
     pub vault_unsaved: bool,
     /// Private keys that matter and are nowhere else.
     pub lone_keys: u64,
+    /// Place → how many files did not come back when a restore was practised last.
+    pub drills: HashMap<String, u64>,
     /// Drives that report a problem, by name.
     pub sick: Vec<String>,
 }
@@ -163,7 +169,7 @@ pub fn warnings(f: &Facts, w: &Warn, later: &BTreeMap<String, i64>) -> Vec<Warni
         add("none", true, "Nothing is backed up yet".into(), "If this PC broke today, everything on it would be gone.".into(), "This PC has no backup yet.", go("Make a backup", "backups/create"));
         return out;
     }
-    if days >= w.limit_days {
+    if w.limit_days > 0 && days >= w.limit_days {
         add("old", true, format!("Your last backup is {} old", count(days as u64, "day", "days")), format!("You asked to be told after {}.", count(w.limit_days as u64, "day", "days")), "Your last backup is getting old.", go("Back up now", "backups/create"));
     }
     let failed: Vec<&Schedule> = f.schedules.iter().filter(|s| s.on && !s.last_error.is_empty()).collect();
@@ -195,6 +201,9 @@ pub fn warnings(f: &Facts, w: &Warn, later: &BTreeMap<String, i64>) -> Vec<Warni
     }
     if let Some(p) = used.iter().find(|p| f.now - p.last_verified.max(0) > 90 * DAY && f.now - p.last_backup < 400 * DAY && (p.last_verified > 0 || f.seen.contains_key(&p.id))) {
         add("verify", false, format!("{} was not fully checked for a long time", p.name), "A full check reads everything back, so you know that it can be restored.".into(), "A backup was not checked for a long time.", go("Check it", "backups"));
+    }
+    if let Some((p, n)) = used.iter().find_map(|p| f.drills.get(&p.id).filter(|n| **n > 0).map(|n| (p, n))) {
+        add("drill", true, format!("Practising a restore from {} went wrong", p.name), format!("{} did not come back as it should. Check the whole place, and make a new backup to another one.", count(*n, "file", "files")), "A test restore from your backup went wrong.", go("See what happened", "settings/storage"));
     }
     if !f.sick.is_empty() {
         add("disk", true, format!("{} reports a problem", f.sick.join(" and ")), "Copy what matters from it soon. Windows got this from the drive itself.".into(), "A drive reports a problem.", go("Back up now", "backups/create"));

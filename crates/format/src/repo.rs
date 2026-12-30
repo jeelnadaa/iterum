@@ -85,6 +85,11 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// Made between two whole backups, soon after something changed. It is complete, but everything
+    /// besides the changed files is as old as the backup before.
+    pub fn is_quick(&self) -> bool {
+        self.other.get("quick").is_some_and(|q| q == true)
+    }
     pub fn hex(&self) -> String {
         crypto::hex(&self.id)
     }
@@ -568,11 +573,26 @@ impl Repo {
     pub fn beyond(&self, keep: &Keep) -> Result<Vec<Snapshot>> {
         let pinned = self.pinned()?;
         // A backup of only the vault holds no files. It must never push out a whole one.
-        let (whole, small): (Vec<_>, Vec<_>) = self.snapshots()?.into_iter().partition(|s| s.stats.files > 0);
+        let (whole, small): (Vec<_>, Vec<_>) = self.snapshots()?.into_iter().filter(|s| !s.is_quick()).partition(|s| s.stats.files > 0);
         let mut out = retention(&whole, &pinned, keep);
         out.extend(retention(&small, &pinned, keep));
         out.sort_by_key(|s| s.time);
         Ok(out)
+    }
+    /// The quick backups that others stand in for: all of the last day stay, then one a day for a month.
+    pub fn quick_beyond(&self, ahead: i64) -> Result<Vec<Snapshot>> {
+        let pinned = self.pinned()?;
+        let mut all = self.snapshots()?;
+        all.sort_by_key(|s| std::cmp::Reverse(s.time));
+        let (day, mut days) = (86_400, HashSet::new());
+        Ok(all
+            .into_iter()
+            .filter(|s| {
+                let age = now() - s.time;
+                let first = age > day && days.insert((s.computer.clone(), s.user.clone(), (s.time + ahead).div_euclid(day)));
+                s.is_quick() && age > day && !pinned.contains(&s.hex()) && (!first || age > 30 * day)
+            })
+            .collect())
     }
     /// First step: out of sight, but recoverable until the cleanup after the grace period.
     pub fn trash(&self, hex: &str) -> Result<()> {

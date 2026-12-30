@@ -3,35 +3,37 @@ export type Id = string
 export interface Fault { code: string; message: string }
 
 export interface Look { mode: 'auto' | 'full' | 'minimal'; theme: 'auto' | 'day' | 'night'; calm: boolean; sound: boolean; detailed: boolean; tips: boolean; text: number; welcomed: boolean }
-export interface Schedule { id: Id; place: Id; on: boolean; when: 'daily' | 'weekly' | 'connected'; hour: number; minute: number; day: number; idle_minutes: number; mains_only: boolean; unmetered_only: boolean; paused: string; last_try: number; last_good: number; last_error: string }
+export interface Schedule { id: Id; place: Id; on: boolean; when: 'daily' | 'weekly' | 'connected' | 'change'; hour: number; minute: number; day: number; idle_minutes: number; after_minutes: number; mains_only: boolean; unmetered_only: boolean; paused: string; last_try: number; last_good: number; last_error: string }
 export interface Policy { target: string; mode: 'original' | 'folder' | 'auto' | 'ask'; path: string }
 export interface Template { id: Id; name: string; policies: Policy[]; rules: { kind: string; larger_than: number; name: string; path: string }[]; mappings: Record<string, string> }
 export interface Settings {
   look: Look
-  backup: { names: string[]; folders: string[]; rebuildable: boolean; larger_than: number; download_cloud: boolean; installers: 'none' | 'hard' | 'all'; with_settings: boolean; include_new: string[]; keep: { last: number; daily: number; weekly: number; monthly: number } }
+  backup: { names: string[]; folders: string[]; rebuildable: boolean; larger_than: number; download_cloud: boolean; installers: 'none' | 'hard' | 'all'; with_settings: boolean; include_new: string[]; drill_days: number; keep: { last: number; daily: number; weekly: number; monthly: number } }
   looking: { use_history: boolean; online: boolean | null; private: string[] }
   drives: { identity: string; letter: string; fate: string; care: string }[]
   vault: { lock_minutes: number; clear_seconds: number }
   updates: { mode: 'auto' | 'ask' | 'tell' | 'off'; channel: 'stable' | 'preview'; metered: boolean; skip: string }
   warnings: { limit_days: number; notify: boolean; off: string[] }
+  alerts: { quiet_days: number; weekly: boolean; pc: string }
   schedules: Schedule[]
   templates: Template[]
   profiles: { id: Id; name: string; request: Request }[]
   choices: Record<string, boolean>
 }
 export interface VaultState { exists: boolean; open: boolean; saved: boolean; proven: boolean; hello: boolean; recovery: boolean; shares: [number, number] | null }
-export interface Job { id: Id; kind: string; name: string; about: string; state: 'running' | 'paused' | 'done' | 'failed' | 'stopped'; progress: any; result: any; error: Fault | null; started: number; ended: number | null }
+export interface Job { id: Id; kind: string; name: string; about: string; state: 'running' | 'paused' | 'done' | 'failed' | 'stopped'; progress: any; result: any; error: Fault | null; started: number; ended: number | null; quiet?: boolean }
+export interface Drill { time: number; place: Id; snapshot: Id; made: number; files: number; bytes: number; folders: number; of: number; same: number; bad: { path: string; why: string }[] }
 export interface State {
   version: string; computer: string; user: string; windows: string; build: number; live: boolean; memory: number; cores: number; on_battery: boolean; admin: boolean
   settings: Settings; vault: VaultState; job: Job | null; tasks: number; interrupted: Id[]; scanned: number | null; places: number; last_backup: number; last_restore: number | null; exports: number
 }
-export interface Known { id: Id; time: number; name: string; computer: string; user: string; files: number; bytes: number; problems: number; stats: any; roots: any; verified: number | null; damaged: string[] }
+export interface Known { id: Id; time: number; name: string; computer: string; user: string; files: number; bytes: number; problems: number; quick?: boolean; stats: any; roots: any; verified: number | null; damaged: string[] }
 export interface Backup extends Known { place: Id; place_name: string; pinned: boolean; trashed: number | null; copies: number }
 export type At = { kind: 'folder' | 'file'; path: string } | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix: string; key_id: string; limit?: number } | { kind: 'dav'; url: string; user: string }
 export interface Place {
   id: Id; name: string; at: At; cloud: string | null; path: string; connected: boolean; open: boolean; remembered: boolean; imported: boolean; needs_secret: boolean; secret?: string
   free: number | null; total: number | null; drive: { letter: string; label: string; windows: boolean; kind: string } | null; erased: boolean; warnings: string[]; backups: number; newest: Known | null
-  last_backup: number | null; last_verified: number | null; last_good: number | null; can_write: boolean; add_only: boolean; schedules: number
+  last_backup: number | null; last_verified: number | null; last_good: number | null; can_write: boolean; add_only: boolean; schedules: number; last_quick: number | null; drill: Drill | null
 }
 export interface Item {
   id: Id; kind: string; tab: 'apps' | 'mine' | 'dev' | 'files' | 'unsure'; name: string; detail: string; publisher: string; version: string; arch: string; scope: string; location: string; drive: string
@@ -64,4 +66,4 @@ export interface RunRow { seq: number; step: Step; state: string; code: string |
 export interface Run { id: Id; kind: string; name: string; state: string; started: number; ended: number | null; summary: any }
 export interface Secret { id: Id; kind: string; title: string; user: string; folder: string; tags: string[]; favourite: boolean; colour: string; about: string; changed: number; saved: boolean; fields: { name: string; kind: string; value: string; hidden: boolean; filled: boolean }[]; versions: number }
 export interface UpdateState { state: 'none' | 'found' | 'loading' | 'ready' | 'installing'; version: string; notes: string; date: string; preview: boolean; got: number; size: number; waits: string; offline: boolean; error: Fault | null; current: string; checked: number | null; history: { from: string; to: string; time: number; notes: string }[]; news: { from: string; to: string; time: number; notes: string } | null; at_close: boolean }
-export interface Started { version: string; add: string[]; rescue: boolean; redrawn: boolean; admin: boolean; text: number; explorer: boolean; background: boolean; made_up: boolean }
+export interface Started { version: string; add: string[]; versions: string | null; rescue: boolean; redrawn: boolean; admin: boolean; text: number; explorer: boolean; background: boolean; made_up: boolean }

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Product | Iterum: Windows environment backup and reconstruction |
-| Version | 2.8 |
+| Version | 2.9 |
 | Date | 2026-12-24 |
 | Status | Being built. [PROGRESS.md](PROGRESS.md) says what exists and how well it was tested |
 | Project type | Free, public showcase project. Nothing is sold and there is no commercial launch |
@@ -1652,6 +1652,19 @@ When a backup contains app settings, a separate prompt appears, independent of t
 
 **Scheduling:** time, drive connected, idle, on mains power. Automatic runs use a key protected by Windows for that user. If the user has not enabled this, Iterum asks for the passphrase. A missed or failed schedule is shown clearly.
 
+**Soon after a change.** A schedule can follow the user's own folders, projects and saved games. Windows reports which names changed; once it was quiet for a few minutes, only those folders are read again and a small backup is written on top of the last one. It is a complete backup: everything untouched is taken over as it was. A whole one, with apps and settings, still runs every day.
+
+- A file that a program keeps locked keeps its last good version in the backup and is tried again next time.
+- Folders on USB sticks and network drives are not followed, because listening to them would keep them from being unplugged.
+- Changed files above 1 GB, such as disks of virtual machines, wait for the whole backup.
+- All small backups of the last day stay, then one a day for a month. The others go through the trash like every backup.
+- The ransomware check looks at each of them, against the one before and against the day before.
+- "Is it safe to wipe?" never counts a small backup as the newest one.
+
+**Earlier versions.** For any file, from the app or from Explorer's menu, Iterum lists every version its backups still hold. A version is put beside the current file and never over it.
+
+**Practising a restore.** Reading a backup proves its bytes. Once a month, while nobody uses the PC, Iterum opens the place from scratch, restores up to 200 files (300 MB at most) from all over the newest backup into a folder of its own, compares them with what was saved and with untouched originals, and deletes them. The result is shown as *proven*, with date and number, and called a sample. A failure is a serious warning.
+
 ### 18.1 Backup warnings
 
 Iterum warns when protection is getting weaker:
@@ -1665,6 +1678,12 @@ Iterum warns when protection is getting weaker:
 - Storage is almost full.
 
 Warnings appear on Home and as optional Windows notifications. Each has an action, a **Remind me later** choice and an off switch. Similar warnings are combined, and private file or account names never appear in notifications.
+
+**On a phone.** The user can add ntfy, Telegram, their own mail account, or a *watchdog*: an address that is called after every good backup, on a service that raises the alarm when the calls stop. The first three come from this PC and can't report that it is off; the app says so and offers the watchdog.
+
+- A message is sent when nothing was backed up for a chosen number of days, when a scheduled backup has failed for a day, and at once for signs of ransomware, a failed practice restore, damage or a failing drive. Once, then again after a week. A last one says when it is over.
+- Messages name no files, places or accounts, only the problem and a name the user gave the PC.
+- A way is kept only after a test message got through. Tokens, passwords and addresses are sealed by Windows for the account and never travel with settings or backups.
 
 ---
 

@@ -49,7 +49,7 @@ function Rail() {
 }
 
 /** Where to look at each kind of work. */
-const jobPage: Record<string, string> = { scan: 'backups/new/scan', backup: 'backups/new/run', restore: 'restore/wizard/run', undo: 'activity/undo', usb: 'backups/usb', health: 'activity/health', wipe: 'home/wipe', rescue: 'restore/rescue', verify: 'settings/storage', cleanup: 'settings/storage', repair: 'settings/storage', copy: 'settings/storage', archive: 'settings/storage', look: 'restore', out: 'backups/inside' }
+const jobPage: Record<string, string> = { scan: 'backups/new/scan', backup: 'backups/new/run', restore: 'restore/wizard/run', undo: 'activity/undo', usb: 'backups/usb', health: 'activity/health', wipe: 'home/wipe', rescue: 'restore/rescue', verify: 'settings/storage', drill: 'settings/storage', cleanup: 'settings/storage', repair: 'settings/storage', copy: 'settings/storage', archive: 'settings/storage', look: 'restore', out: 'backups/inside' }
 
 function Bar() {
   const theme = use((s) => s.theme), snd = use((s) => s.e.settings.look.sound), offline = use((s) => s.offline), job = use((s) => s.job), path = use((s) => s.path)
@@ -78,6 +78,9 @@ const pages: Hit[] = [
   { id: 'a5', icon: 'usb', name: 'Make a Reset USB', sub: 'Iterum, the backup and the instructions on one stick', run: () => go('backups/usb') },
   { id: 'a6', icon: 'retry', name: 'Get files off an old Windows drive', sub: 'Restore, Rescue', run: () => go('restore/rescue') },
   { id: 'a7', icon: 'undo', name: 'Undo a restore', sub: 'Activity, Undo', run: () => go('activity/undo') },
+  { id: 'a8p', icon: 'hand', name: 'Tell my phone when backups stop', sub: 'Settings, Phone', run: () => go('settings/phone') },
+  { id: 'a8v', icon: 'clock', name: 'Earlier versions of a file', sub: 'Backups, One file', run: () => go('backups/versions') },
+  { id: 'a8d', icon: 'restore', name: 'Practise a restore', sub: 'Settings, Storage', run: () => go('settings/storage') },
   { id: 'a8k', icon: 'key', name: 'Private keys', sub: 'Notes & Vault, Keys', run: () => go('vault/keys') },
   { id: 'a8', icon: 'key', name: 'Recovery key and people you trust', sub: 'Notes & Vault, For emergencies', run: () => go('vault/emergency') },
   { id: 'a9', icon: 'eye', name: 'Find where an app keeps its settings', sub: 'My PC, Watch mode', run: () => go('pc/watch') },

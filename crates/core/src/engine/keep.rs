@@ -28,10 +28,12 @@ pub(super) struct Known {
     pub files: u64,
     pub bytes: u64,
     pub problems: u64,
+    /// Made between two whole backups.
+    pub quick: bool,
 }
 impl Known {
     fn of(s: &Snapshot) -> Self {
-        Self { id: s.hex(), time: s.time, name: s.name.clone(), computer: s.computer.clone(), user: s.user.clone(), files: s.stats.files, bytes: s.stats.bytes, problems: s.stats.problems }
+        Self { id: s.hex(), time: s.time, name: s.name.clone(), computer: s.computer.clone(), user: s.user.clone(), files: s.stats.files, bytes: s.stats.bytes, problems: s.stats.problems, quick: s.is_quick() }
     }
     /// The same backup in another place has another number, but the same moment and PC.
     fn same(&self, o: &Known) -> bool {
@@ -41,7 +43,7 @@ impl Known {
 
 /// How much to read back.
 #[derive(Clone, Copy, PartialEq)]
-enum How {
+pub(super) enum How {
     /// What was never read back.
     New,
     /// That, and the twelfth that was not read for the longest time.
@@ -357,6 +359,7 @@ impl Engine {
             "warnings": storage::warnings(m, p), "backups": known.len(), "newest": known.last(),
             "last_backup": p.last_backup, "last_verified": p.last_verified, "last_good": p.last_good, "add_only": p.add_only,
             "can_write": !matches!(p.at, Where::File { .. }),
+            "last_quick": self.quick_times()?.get(&p.id), "drill": self.drills()?.get(&p.id).and_then(|l| l.last()),
             "schedules": settings.schedules.iter().filter(|s| s.place == p.id).count(),
         }))
     }
@@ -542,7 +545,7 @@ impl Engine {
     }
 
     /// Reads which backups are there now, and notices when some are missing.
-    fn fresh(&self, p: &mut Place, r: &Arc<Repo>) -> Result<(Vec<Snapshot>, usize)> {
+    pub(super) fn fresh(&self, p: &mut Place, r: &Arc<Repo>) -> Result<(Vec<Snapshot>, usize)> {
         let (all, bad) = r.all_snapshots()?;
         let ids: Vec<String> = all.iter().map(Snapshot::hex).chain(bad).collect();
         if ids.iter().any(|i| !p.seen.contains(i)) && !p.seen.is_empty() {
@@ -564,7 +567,7 @@ impl Engine {
     fn read_back(&self, place: &str) -> Result<BTreeMap<String, i64>> {
         Ok(self.db.get(&format!("packs:{place}"))?.unwrap_or_default())
     }
-    fn damaged(&self, place: &str) -> Result<Vec<(String, String)>> {
+    pub(super) fn damaged(&self, place: &str) -> Result<Vec<(String, String)>> {
         Ok(self.db.get(&format!("damaged:{place}"))?.unwrap_or_default())
     }
     fn backup_row(&self, s: &Snapshot, place: &str, r: &Repo) -> Result<Value> {
@@ -641,7 +644,7 @@ impl Engine {
     }
 
     /// Reads data back and remembers what was proven.
-    fn check(&self, p: &mut Place, repo: &Arc<Repo>, how: How, r: &Running) -> Result<Verdict> {
+    pub(super) fn check(&self, p: &mut Place, repo: &Arc<Repo>, how: How, r: &Running) -> Result<Verdict> {
         let mut times = self.read_back(&p.id)?;
         let packs = repo.packs();
         times.retain(|k, _| packs.contains(k));
@@ -872,7 +875,7 @@ impl Engine {
             "hardware": s.hardware, "report": self.report(&s, &last.items)?, "new": new, "touched": self.db.get::<HashMap<String, Touch>>("touched")?.unwrap_or_default(),
         }))
     }
-    fn choices(&self, a: &Args, seen: &Seen) -> Result<save::Choices> {
+    pub(super) fn choices(&self, a: &Args, seen: &Seen) -> Result<save::Choices> {
         let s = own::get(&self.db)?;
         // Only what can be fetched, or what the person attached.
         let can = |i: &&Item| i.selected && matches!(i.kind, Kind::App | Kind::MyApp | Kind::Tool) && ((i.source.kind == "winget" && s.looking.online != Some(false)) || !i.fact("attached").is_empty());
@@ -978,7 +981,7 @@ impl Engine {
         };
         let checked = how.map(|h| self.check(&mut p, &repo, h, r));
         let st = &done.snapshot.stats;
-        let alarm = if old || small { None } else { self.watch_over(&repo, &p, &done.snapshot) };
+        let alarm = if old || small { None } else { self.watch_over(&repo, &p, &done.snapshot, None) };
         out(json!({
             "place": id, "place_name": p.name, "snapshot": hex, "name": done.snapshot.name, "time": done.snapshot.time, "stats": st, "unchanged": copied.lock().unwrap().unchanged,
             "problems": done.problems.iter().take(500).collect::<Vec<_>>(), "problem_count": done.problems.len(),
@@ -987,14 +990,14 @@ impl Engine {
         }))
     }
     /// Compares with the backup before. When something seems to ruin files, that one is kept for good.
-    fn watch_over(&self, repo: &Arc<Repo>, p: &Place, now_: &Snapshot) -> Option<alarm::Alarm> {
+    pub(super) fn watch_over(&self, repo: &Arc<Repo>, p: &Place, now_: &Snapshot, with: Option<Snapshot>) -> Option<alarm::Alarm> {
         let look = || -> Result<Option<alarm::Alarm>> {
             let mut all = repo.snapshots()?;
             all.retain(|s| s.computer == now_.computer && s.user == now_.user && !s.roots.is_empty() && s.id != now_.id && s.time <= now_.time);
             // While an alarm is open, the last good backup is the measure, not the first bad one.
             let open = self.alarm()?.filter(|o| o.place == p.id && !o.before.is_empty());
             let good = open.as_ref().and_then(|o| all.iter().position(|s| s.hex() == o.before)).map(|n| all.swap_remove(n));
-            let Some(before) = good.or_else(|| all.into_iter().max_by_key(|s| s.time)) else { return Ok(None) };
+            let Some(before) = good.or(with).or_else(|| all.into_iter().max_by_key(|s| s.time)) else { return Ok(None) };
             let Some(mut a) = alarm::look(repo, &before, now_)? else { return Ok(None) };
             (a.place, a.place_name) = (p.id.clone(), p.name.clone());
             if let Some(o) = open.filter(|o| o.before == a.before) {
@@ -1237,7 +1240,7 @@ impl Engine {
 
     // ---- by itself -------------------------------------------------------------------
 
-    fn moment(&self) -> Result<watch::Moment> {
+    pub(super) fn moment(&self) -> Result<watch::Moment> {
         let m = self.look_again();
         let mut n = watch::Moment::now();
         n.reachable = storage::list(&self.db)?.iter().filter(|p| p.at.is_online() || storage::locate(&m, p).is_some()).map(|p| p.id.clone()).collect();
@@ -1272,15 +1275,14 @@ impl Engine {
         })?;
         out(n)
     }
-    pub(super) fn run_schedules(self: &Arc<Self>) -> Result<()> {
-        let n = self.moment()?;
+    pub(super) fn run_schedules(self: &Arc<Self>, n: &watch::Moment) -> Result<()> {
         let mut last: BTreeMap<String, i64> = self.db.get("connected")?.unwrap_or_default();
         last.extend(n.reachable.iter().map(|p| (p.clone(), n.time)));
         self.db.set("connected", &last)?;
         if self.is_busy() {
             return Ok(());
         }
-        let Some(s) = own::get(&self.db)?.schedules.into_iter().find(|s| watch::due(s, &n) == watch::Due::Yes) else { return Ok(()) };
+        let Some(s) = own::get(&self.db)?.schedules.into_iter().find(|s| watch::due(s, n) == watch::Due::Yes) else { return Ok(()) };
         let mark = |e: &Engine, f: &dyn Fn(&mut Schedule)| e.with_settings(|x| x.schedules.iter_mut().filter(|x| x.id == s.id).for_each(f));
         mark(self, &|x| x.last_try = n.time)?;
         let place = storage::get(&self.db, &s.place).map(|p| p.name).unwrap_or_default();
@@ -1303,7 +1305,7 @@ impl Engine {
         started.map(|_| ())
     }
 
-    fn warnings(&self) -> Result<Vec<watch::Warning>> {
+    pub(super) fn warnings(&self) -> Result<Vec<watch::Warning>> {
         let (m, s) = (self.m(), own::get(&self.db)?);
         let places = storage::list(&self.db)?;
         let (mut disks, mut room) = (HashMap::new(), HashMap::new());
@@ -1329,6 +1331,7 @@ impl Engine {
             seen: self.db.get("connected")?.unwrap_or_default(),
             windows_disks: m.windows_drive().map(|d| d.volume.disks.clone()).unwrap_or_default(),
             newer: newer as u64,
+            drills: self.drills()?.into_iter().filter_map(|(p, l)| Some((p, l.last()?.bad.len() as u64))).collect(),
             lone_keys: match self.seen.read().unwrap().as_ref() {
                 Some(x) => {
                     let st = self.key_states(&x.scan, None)?;
@@ -1394,7 +1397,7 @@ impl Engine {
             }
             held.extend(self.db.get::<Vec<Known>>(&format!("known:{}", p.id))?.unwrap_or_default().into_iter().filter(mine).map(|k| (p.clone(), k)));
         }
-        let newest = held.iter().filter(|h| h.1.files > 0).max_by_key(|h| h.1.time).map(|h| h.1.clone());
+        let newest = held.iter().filter(|h| h.1.files > 0 && !h.1.quick).max_by_key(|h| h.1.time).map(|h| h.1.clone());
         let holds: Vec<&(Place, Known)> = held.iter().filter(|h| newest.as_ref().is_some_and(|n| n.same(&h.1))).collect();
         let open = holds.iter().find_map(|h| Some((self.repo(&h.0.id).ok()?, h.1.id.clone())));
         let mut saved = scan::Saved::default();

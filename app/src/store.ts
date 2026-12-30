@@ -51,7 +51,7 @@ export function bump() {
 }
 export async function refresh() {
   const [e, tasks] = await Promise.all([ask<Engine>('state'), ask<Task[]>('tasks')])
-  set({ e, tasks: tasks, job: e.job && (!state.job || state.job.id !== e.job.id || e.job.ended) ? e.job : state.job, rev: state.rev + 1 })
+  set({ e, tasks: tasks, job: e.job && !e.job.quiet && (!state.job || state.job.id !== e.job.id || e.job.ended) ? e.job : state.job, rev: state.rev + 1 })
 }
 /** Asks and keeps the answer fresh. The old answer stays while a new one is on its way. */
 export function useAsk<T = any>(cmd: string | null, args: object = {}) {
@@ -220,7 +220,7 @@ export async function begin() {
   const [e, tasks, start] = await Promise.all([ask<Engine>('state'), ask<Task[]>('tasks'), shell<Started>('started')])
   if (start.made_up) madeUp()
   const l = e.settings.look
-  set({ e, tasks, start, job: e.job, theme: resolve(l.theme), dropped: start.add, path: l.welcomed ? (start.rescue ? 'restore/rescue' : location.hash.replace(/^#\/?/, '') || 'home') : 'welcome' })
+  set({ e, tasks, start, job: e.job?.quiet ? null : e.job, theme: resolve(l.theme), dropped: start.add, path: l.welcomed ? (start.rescue ? 'restore/rescue' : location.hash.replace(/^#\/?/, '') || 'home') : 'welcome' })
   if (sound.on !== l.sound) { localStorage.setItem('iterum.sound', l.sound ? 'on' : 'off'); if (l.sound) sound.set(true) }
   calm(l.calm)
   measure()
@@ -228,7 +228,8 @@ export async function begin() {
   on<{ what: string; value: any }>('engine', ({ what, value }) => {
     if (what === 'job') {
       heardJob(value)
-      set({ job: value })
+      // What Iterum does by itself is nobody's to wait for, so it is not shown as work.
+      if (!value.quiet) set({ job: value })
       if (value.ended) bump()
       // A setup or an uninstaller ran for a step of a restore. Its own word is not proof, so look.
       const { run, step } = value.result ?? {}
@@ -240,11 +241,13 @@ export async function begin() {
   on('update', updates); updates()
   on('closing', () => openDialog('closing'))
   on<string>('go', (p) => go(p))
+  on<string>('versions', (path) => go(to('backups/versions', { path })))
   on('added', () => void shell<Started>('started').then((s) => took(s.add)))
   on<{ paths: string[] }>('tauri://drag-drop', (p) => { document.documentElement.dataset.drag = ''; took(p.paths) })
   on('tauri://drag-enter', () => { document.documentElement.dataset.drag = 'on' })
   on('tauri://drag-leave', () => { document.documentElement.dataset.drag = '' })
   if (start.add.length) took(start.add)
+  if (start.versions) go(to('backups/versions', { path: start.versions }))
   if (start.redrawn) toast('The window broke and was opened again. Work went on, but text you were typing is gone.')
   for (const n of ['online', 'offline']) addEventListener(n, () => set({ offline: !navigator.onLine }))
 }

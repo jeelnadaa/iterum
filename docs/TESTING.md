@@ -8,6 +8,7 @@ Most tests run on a **made-up PC**: a temporary folder that plays `C:` and `D:`,
 | Engine | Scan, backup, restore, undo, vault, rescue, sharing. A planted list of things must all turn up. A program is stopped at every step of a restore and continues. | `cargo test -p iterum-core` |
 | Tools | The command line and the recovery tool, as programs. | `cargo test -p iterum-cli -p iterum-recover` |
 | Online storage | A backup in a real S3 server, in one that refuses to delete, and in a real WebDAV server, and back. | see below |
+| By itself | A change is followed by a small backup, a restore is practised, and small servers play ntfy, Telegram, a mail server and a watchdog. | part of `cargo test -p iterum-core` |
 | Window | The real program, clicked and typed into, on two made-up PCs. Then every page in five sizes, by day and night. | see below |
 
 ## Real Windows

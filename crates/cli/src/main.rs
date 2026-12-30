@@ -20,6 +20,8 @@ const HELP: &str = "Iterum without a window.
   iterum-cli backup [place] [--name N]     backs up what is chosen
   iterum-cli backups [place]               lists the backups
   iterum-cli verify [place]                reads everything back
+  iterum-cli drill [place]                 restores a sample, compares it and deletes it again
+  iterum-cli versions <file>               the versions of a file that backups still have
   iterum-cli restore [place] [--backup ID] [--answers FILE] [--first] [--yes]
                                            shows the plan. With --yes it also runs
   iterum-cli runs                          what happened before
@@ -77,7 +79,7 @@ fn run(a: &mut Vec<String>) -> Result<i32> {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return Ok(0);
     }
-    let known = ["scan", "found", "places", "add", "backup", "backups", "verify", "restore", "runs", "report", "undo", "health", "reset-check", "keys", "tasks", "call"];
+    let known = ["scan", "found", "places", "add", "backup", "backups", "verify", "drill", "versions", "restore", "runs", "report", "undo", "health", "reset-check", "keys", "tasks", "call"];
     if !known.contains(&what.as_str()) {
         return Err(Error::new(Code::Unknown, format!("There is no command “{what}”.\n\n{HELP}")));
     }
@@ -304,6 +306,26 @@ impl App {
                     list(&v["affected"]).for_each(|a| println!("  {}", s(&json!({ "p": a[1] }), "p")));
                 });
                 return Ok(i32::from(v["good"] != true));
+            }
+            "drill" => {
+                let p = self.place(arg.as_deref())?;
+                let v = self.ask("drill", json!({ "place": p["id"] }))?;
+                print(&v, &|v| {
+                    println!("{} files came back, {} from {} of {} folders.", n(&v["files"]), human(n(&v["bytes"])), n(&v["folders"]), n(&v["of"]));
+                    list(&v["bad"]).for_each(|b| println!("  {}: {}", s(b, "path"), s(b, "why")));
+                });
+                return Ok(i32::from(list(&v["bad"]).next().is_some()));
+            }
+            "versions" => {
+                let file = std::path::absolute(need("a file")?)?;
+                let v = self.ask("versions_of", json!({ "path": file }))?;
+                print(&v, &|v| {
+                    for f in list(&v["found"]) {
+                        list(&f["versions"]).for_each(|x| println!("{}  {:>10}  {}, backup {}", when(&x["modified"]), human(n(&x["size"])), s(f, "place_name"), s(x, "snapshot").chars().take(8).collect::<String>()));
+                    }
+                    list(&v["closed"]).for_each(|c| println!("{} could not be opened.", s(c, "name")));
+                });
+                return Ok(i32::from(list(&v["found"]).next().is_none()));
             }
             "restore" => return self.restore(arg, id, answers, yes, first),
             "runs" => print(&self.ask("runs", json!({}))?, &|v| {

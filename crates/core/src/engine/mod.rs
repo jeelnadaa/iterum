@@ -1,6 +1,7 @@
 //! One door to everything Iterum can do. The window, the command line and the tests all come through
 //! `call`, with a name and some values, so none of them can do what the others can't.
 
+mod alone;
 mod back;
 mod keep;
 mod pc;
@@ -80,6 +81,8 @@ pub struct Job {
     pub error: Option<Error>,
     pub started: i64,
     pub ended: i64,
+    /// Iterum does it by itself and nobody waits for it. Anything a person starts goes first.
+    pub quiet: bool,
 }
 pub struct Running {
     job: Mutex<Job>,
@@ -104,6 +107,7 @@ pub struct Engine {
     /// Drives that report a problem, and when they were asked.
     sick: Mutex<(i64, Vec<String>)>,
     closing: AtomicBool,
+    follow: Mutex<alone::Alone>,
     /// Held while this Iterum uses the folder, so a second one can't work on the same records.
     alone: Mutex<Option<std::fs::File>>,
     /// Weak on purpose in tests, where nothing is worth guarding.
@@ -139,6 +143,7 @@ impl Engine {
             ready: Mutex::default(),
             sick: Mutex::default(),
             closing: AtomicBool::new(false),
+            follow: Mutex::default(),
             alone: Mutex::new(Some(alone)),
             kdf: Mutex::default(),
             setup: Mutex::default(),
@@ -177,7 +182,7 @@ impl Engine {
     pub fn call(self: &Arc<Self>, cmd: &str, args: Value) -> Result<Value> {
         let a = Args(args);
         let r = self.general(cmd, &a);
-        let r = r.or_else(|| self.keep(cmd, &a)).or_else(|| self.back(cmd, &a)).or_else(|| self.safe(cmd, &a)).or_else(|| self.around(cmd, &a));
+        let r = r.or_else(|| self.keep(cmd, &a)).or_else(|| self.back(cmd, &a)).or_else(|| self.safe(cmd, &a)).or_else(|| self.alone(cmd, &a)).or_else(|| self.around(cmd, &a));
         r.unwrap_or_else(|| Err(Error::new(Code::Unknown, format!("Iterum has no “{cmd}”"))))
     }
 
@@ -232,6 +237,10 @@ impl Engine {
     pub fn is_busy(&self) -> bool {
         self.job.lock().unwrap().as_ref().is_some_and(|r| matches!(r.job.lock().unwrap().state.as_str(), "running" | "paused"))
     }
+    /// Like `is_busy`, but only for work that a person waits for. The rest may end at any moment.
+    pub fn is_needed(&self) -> bool {
+        self.is_busy() && self.job.lock().unwrap().as_ref().is_some_and(|r| !r.job.lock().unwrap().quiet)
+    }
     fn say(&self, what: &str, v: &impl Serialize) {
         if let Ok(v) = serde_json::to_value(v) {
             (self.tell)(what, &v);
@@ -250,12 +259,23 @@ impl Engine {
         }
     }
     fn start(self: &Arc<Self>, kind: &str, name: &str, about: &str, work: impl FnOnce(&Arc<Self>, &Running) -> Result<Value> + Send + 'static) -> Result<Value> {
+        self.begin(kind, name, about, false, work)
+    }
+    fn begin(self: &Arc<Self>, kind: &str, name: &str, about: &str, quiet: bool, work: impl FnOnce(&Arc<Self>, &Running) -> Result<Value> + Send + 'static) -> Result<Value> {
+        let old = self.job.lock().unwrap().clone().filter(|r| !quiet && r.job.lock().unwrap().quiet);
+        if let Some(r) = old {
+            r.ctl.stop();
+            let t = Instant::now();
+            while r.job.lock().unwrap().ended == 0 && t.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         let r = {
             let mut g = self.job.lock().unwrap();
             if let Some(j) = g.as_ref().map(|r| r.job.lock().unwrap().clone()).filter(|j| matches!(j.state.as_str(), "running" | "paused")) {
                 return Err(Error::new(Code::WaitingOnItem, format!("Iterum is still busy with “{}”. Wait for it or stop it first", j.name)));
             }
-            let job = Job { id: crypto::hex(&crypto::random::<6>()), kind: kind.into(), name: name.into(), about: about.into(), state: "running".into(), started: now(), ..Default::default() };
+            let job = Job { id: crypto::hex(&crypto::random::<6>()), kind: kind.into(), name: name.into(), about: about.into(), state: "running".into(), started: now(), quiet, ..Default::default() };
             let r = Arc::new(Running { job: Mutex::new(job), ctl: Control::default(), said: Mutex::new(Instant::now() - Duration::from_secs(1)) });
             *g = Some(r.clone());
             r
@@ -479,7 +499,9 @@ impl Engine {
         if self.vault.tick() {
             self.say("vault", &json!({ "open": false }));
         }
-        self.run_schedules()?;
+        let n = self.moment()?;
+        self.run_schedules(&n)?;
+        self.by_itself(&n);
         self.new_warnings()
     }
 }

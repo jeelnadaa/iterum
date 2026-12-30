@@ -73,7 +73,11 @@ There has been no independent security review. Treat everything as experimental,
 | Feature | State | Notes |
 | --- | --- | --- |
 | Schedules and backup warnings | Implemented | They run while Iterum is open or waits next to the clock. It can start with Windows for that. |
-| Command line | Implemented | `iterum-cli.exe`, also for keys. |
+| Backup soon after a change | Implemented | Uses Windows' own change messages, on real folders. A test proves that a small backup holds exactly what a whole one would. |
+| Earlier versions of a file, also from Explorer | Implemented | |
+| Practising a restore | Implemented | Finds damage that was planted, and leaves nothing behind. Runs by itself once a month. |
+| Alerts to a phone | Implemented | ntfy, Telegram, email and a watchdog, tested against small servers that play them. Not tried with the real services yet. |
+| Command line | Implemented | `iterum-cli.exe`, also for keys, practising a restore and earlier versions. |
 | Compare backups, look inside, find a file | Implemented | |
 | Share my setup, templates | Implemented | |
 | Iterum's own settings in a backup | Implemented | |

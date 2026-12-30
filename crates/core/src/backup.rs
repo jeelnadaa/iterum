@@ -8,7 +8,7 @@ use iterum_format::tree::{ChunkId, Node, NodeKind, Stream, Tree};
 use iterum_format::{Code, Error, Repo, Result, now};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
@@ -115,7 +115,65 @@ pub struct Job {
     pub early: Vec<Problem>,
 }
 
+/// What changed since the last backup, as far as Windows told.
+#[derive(Clone, Debug, Default)]
+pub struct Touched {
+    /// Something was missed, so everything is looked at. That is still quick: unchanged files are not read.
+    pub all: bool,
+    /// Folders that have to be listed again: those with a change in them, and all above.
+    ways: HashSet<String>,
+    /// Folders that are new or were swapped. Nothing below them is taken for granted.
+    deep: HashSet<PathBuf>,
+}
+impl Touched {
+    fn key(p: &Path) -> String {
+        p.to_string_lossy().replace('/', "\\").trim_start_matches(r"\\?\").trim_end_matches('\\').to_lowercase()
+    }
+    pub fn everything() -> Self {
+        Self { all: true, ..Default::default() }
+    }
+    pub fn is_empty(&self) -> bool {
+        !self.all && self.ways.is_empty()
+    }
+    /// `whole`: the name itself is new, gone or another one now, not only what is in it.
+    pub fn add(&mut self, p: &Path, whole: bool) {
+        if self.all {
+            return;
+        }
+        for a in p.ancestors() {
+            if !self.ways.insert(Self::key(a)) && a != p {
+                break;
+            }
+        }
+        if whole {
+            self.deep.insert(p.into());
+        }
+        if self.ways.len() > 50_000 || self.deep.len() > 5000 {
+            *self = Self::everything();
+        }
+    }
+    pub fn join(&mut self, o: Self) {
+        if self.all || o.all {
+            return *self = Self::everything();
+        }
+        self.ways.extend(o.ways);
+        self.deep.extend(o.deep);
+    }
+    fn has(&self, dir: &Path) -> bool {
+        self.all || self.ways.contains(&Self::key(dir)) || self.deep.iter().any(|d| crate::machine::starts_with(dir, d))
+    }
+}
+
+/// Changed files above this wait for the next whole backup: disks of virtual machines, mail stores.
+const LARGE: u64 = 1 << 30;
+
 struct Run<'a> {
+    /// Only for a quick backup. What is not touched stays as the backup before has it.
+    touched: Option<&'a Touched>,
+    /// Files and bytes of the old lists that were gone through again.
+    before: Mutex<(u64, u64)>,
+    /// What could not be read right now. The version from before stays, and it is tried again.
+    later: Mutex<Vec<PathBuf>>,
     w: &'a Writer<'a>,
     job: &'a Job,
     ctl: &'a Control,
@@ -135,6 +193,9 @@ pub fn run(repo: &Arc<Repo>, m: &Machine, job: &Job, ctl: &Control, tell: &(dyn 
     let before = repo.snapshots()?.into_iter().rfind(|s| s.computer == m.computer && s.user == m.user);
     let w = Writer::new(repo);
     let r = Run {
+        touched: None,
+        before: Mutex::default(),
+        later: Mutex::default(),
         w: &w,
         job,
         ctl,
@@ -207,6 +268,88 @@ pub fn run(repo: &Arc<Repo>, m: &Machine, job: &Job, ctl: &Control, tell: &(dyn 
     Ok((repo.commit(&guard, &w, s)?, problems))
 }
 
+/// A backup of what changed, on top of `last`. Everything else is taken over from there as it is.
+#[derive(Default)]
+pub struct Quick {
+    /// `None` when nothing in the files is different.
+    pub snapshot: Option<Snapshot>,
+    pub changed: u64,
+    /// Files that were in use. They belong to the next one.
+    pub later: Vec<PathBuf>,
+}
+pub fn quick(repo: &Arc<Repo>, m: &Machine, last: &Snapshot, roots: &[JobRoot], touched: &Touched, vault: Option<&[u8]>, ctl: &Control, tell: &(dyn Fn(&Progress) + Sync)) -> Result<Quick> {
+    let started = Instant::now();
+    let guard = repo.write_lock(&format!("Iterum on {}", m.computer))?;
+    let w = Writer::new(repo);
+    let job = Job::default();
+    let r = Run { touched: Some(touched), before: Mutex::default(), later: Mutex::default(), w: &w, job: &job, ctl, tell, p: Mutex::new((Progress::default(), Instant::now())), stats: Mutex::default(), problems: Mutex::default(), links: Mutex::default(), live: AtomicU64::new(0) };
+    let (mut now_, mut changed) = (last.roots.clone(), 0);
+    for root in roots.iter().filter(|x| touched.has(&x.path)) {
+        ctl.check()?;
+        // A folder that moved or is new belongs into a whole backup.
+        let Some(at) = now_.iter_mut().find(|o| o.location == root.location && crate::machine::same_path(Path::new(&o.original), &root.path)) else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(win::verbatim(&root.path)) else { continue };
+        if meta.is_dir() == at.single {
+            continue;
+        }
+        let (was, gone) = (r.stats.lock().unwrap().clone(), *r.before.lock().unwrap());
+        let tree = if meta.is_dir() {
+            match r.folder(root, &root.path, "", Some(&at.tree)) {
+                Ok(t) => t,
+                Err(e) if fatal(&e) => return Err(e),
+                Err(_) => {
+                    r.later.lock().unwrap().push(root.path.clone());
+                    continue;
+                }
+            }
+        } else {
+            let old = repo.tree(&at.tree)?.nodes.into_iter().next();
+            if let Some(o) = &old {
+                r.listed(o);
+            }
+            let name = root.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let n = r.node(root, &root.path, &name, &name, &meta, old.as_ref())?;
+            w.tree(&Tree { nodes: n.into_iter().collect() })?
+        };
+        w.flush()?;
+        // The time of a folder also changes when a program puts a file in and takes it out again.
+        let n = repo.compare(Some(&at.tree), Some(&tree))?.len() as u64;
+        if n == 0 {
+            continue;
+        }
+        changed += n;
+        let (s, g) = (r.stats.lock().unwrap(), r.before.lock().unwrap());
+        at.files = (at.files + s.files - was.files).saturating_sub(g.0 - gone.0);
+        at.bytes = (at.bytes + s.bytes - was.bytes).saturating_sub(g.1 - gone.1);
+        at.tree = tree;
+    }
+    ctl.check()?;
+    let later = std::mem::take(&mut *r.later.lock().unwrap());
+    if changed == 0 && vault.is_none() {
+        return Ok(Quick { later, ..Default::default() });
+    }
+    let mut records = last.records.clone();
+    if let Some(v) = vault {
+        records.insert("vault".into(), w.blob(v)?);
+    }
+    let seen = r.stats.lock().unwrap().clone();
+    let mut other = last.other.clone();
+    other.insert("quick".into(), true.into());
+    let s = Snapshot {
+        time: now(),
+        parent: Some(ChunkId(last.id)),
+        computer: m.computer.clone(),
+        user: m.user.clone(),
+        made_with: format!("Iterum {}", env!("CARGO_PKG_VERSION")),
+        stats: Stats { files: now_.iter().map(|r| r.files).sum(), bytes: now_.iter().map(|r| r.bytes).sum(), new_files: seen.new_files, changed_files: seen.changed_files, seconds: started.elapsed().as_secs(), added: 0, ..last.stats.clone() },
+        roots: now_,
+        records,
+        other,
+        ..Default::default()
+    };
+    Ok(Quick { snapshot: Some(repo.commit(&guard, &w, s)?), changed, later })
+}
+
 /// Errors about the storage or the whole run, as opposed to one file.
 fn fatal(e: &Error) -> bool {
     e.message.starts_with(STORAGE) || e.message == "stopped"
@@ -237,8 +380,13 @@ impl Run<'_> {
 
     fn folder(&self, root: &JobRoot, dir: &Path, rel: &str, old: Option<&ChunkId>) -> Result<ChunkId> {
         self.ctl.check()?;
-        let old: HashMap<String, Node> = old.and_then(|o| self.w.repo().tree(o).ok()).unwrap_or_default().nodes.into_iter().map(|n| (n.name.clone(), n)).collect();
+        let old = old.and_then(|o| self.w.repo().tree(o).ok()).unwrap_or_default().nodes;
         let entries: Vec<_> = std::fs::read_dir(win::verbatim(dir))?.collect();
+        if self.touched.is_some() {
+            let here: HashSet<String> = entries.iter().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            old.iter().filter(|o| o.kind != NodeKind::Dir || !here.contains(&o.name)).for_each(|o| self.listed(o));
+        }
+        let old: HashMap<String, Node> = old.into_iter().map(|n| (n.name.clone(), n)).collect();
         let names: Vec<String> = entries.iter().flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect();
         let nodes: Vec<Option<Node>> = entries
             .into_par_iter()
@@ -296,12 +444,24 @@ impl Run<'_> {
             return Ok(Some(n));
         }
         if t.is_dir() {
+            if let (Some(t), Some(o)) = (self.touched, old)
+                && !t.has(path)
+                && o.kind == NodeKind::Dir
+                && o.tree.is_some()
+                && o.is_saved()
+            {
+                return Ok(Some(o.clone()));
+            }
             n.kind = NodeKind::Dir;
             n.security = win::own_security(path);
             n.streams = self.streams(path).unwrap_or_default();
             match self.folder(root, path, rel, old.and_then(|o| o.tree.as_ref())) {
                 Ok(t) => n.tree = Some(t),
                 Err(e) if fatal(&e) => return Err(e),
+                Err(_) if self.touched.is_some() && old.is_some_and(|o| o.tree.is_some()) => {
+                    self.later.lock().unwrap().push(path.into());
+                    return Ok(old.cloned());
+                }
                 Err(e) => {
                     self.problem(root, rel, &e, 0);
                     n.problem = Some(e.code);
@@ -329,7 +489,21 @@ impl Run<'_> {
             self.step(rel, 1, same.size, same.size);
             return Ok(Some(same));
         }
-        match self.read(path, &mut n) {
+        let good = old.filter(|o| self.touched.is_some() && o.kind == NodeKind::File && o.is_saved());
+        if let Some(o) = good.filter(|_| n.size > LARGE) {
+            self.count(o, false, false);
+            return Ok(Some(o.clone()));
+        }
+        let read = self.read(path, &mut n);
+        if self.touched.is_some() && !matches!(read, Ok(true)) {
+            read.map(|_| ()).or_else(|e| if fatal(&e) { Err(e) } else { Ok(()) })?;
+            // The good version from before is worth more than none, or than an uneven new one.
+            self.later.lock().unwrap().push(path.into());
+            let Some(o) = good else { return Ok(None) };
+            self.count(o, false, false);
+            return Ok(Some(o.clone()));
+        }
+        match read {
             Ok(steady) => {
                 self.count(&n, old.is_none(), true);
                 if !steady {
@@ -349,6 +523,24 @@ impl Run<'_> {
         Ok(Some(n))
     }
 
+    /// Something the backup before had here. Whatever is still there is counted again.
+    fn listed(&self, o: &Node) {
+        let add = |n: &Node| {
+            if n.kind == NodeKind::File && n.is_saved() {
+                let mut g = self.before.lock().unwrap();
+                (g.0, g.1) = (g.0 + 1, g.1 + n.size);
+            }
+        };
+        match &o.tree {
+            Some(t) if o.kind == NodeKind::Dir => {
+                let _ = self.w.repo().walk(t, &mut |_, n| {
+                    add(n);
+                    Ok(true)
+                });
+            }
+            _ => add(o),
+        }
+    }
     fn count(&self, n: &Node, new: bool, read: bool) {
         let mut s = self.stats.lock().unwrap();
         s.files += 1;
@@ -506,6 +698,88 @@ pub fn excluded(x: &Exclude, path: &Path, name: &str, beside: &[String], is_dir:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quick_backup_sees_what_changed_and_keeps_the_rest() {
+        use iterum_format::{crypto::Kdf, store::LocalDir};
+        use std::fs;
+        let d = tempfile::tempdir().unwrap();
+        let m = Machine::made_up(&d.path().join("pc"), "sam");
+        let docs = m.folder("documents").unwrap().to_path_buf();
+        let put = |p: &str, t: &str| { let p = docs.join(p); fs::create_dir_all(p.parent().unwrap()).unwrap(); fs::write(&p, t).unwrap(); p };
+        for n in 0..20 {
+            put(&format!("a/{}/{n}.txt", n % 3), "old");
+        }
+        put("b/deep/er/x.txt", "x");
+        put("b/gone/1.txt", "1");
+        put("b/gone/below/2.txt", "22");
+        put("node/package.json", "{}");
+        let note = m.profile().join("note.txt");
+        fs::write(&note, "one").unwrap();
+        let repo = Arc::new(Repo::init(Arc::new(LocalDir::new(d.path().join("b"))), "p", Kdf::with_cost(Kdf::MIN_MEMORY_KIB, 1)).unwrap().0);
+        let roots = vec![
+            JobRoot { location: "loc:documents".into(), name: "Documents".into(), path: docs.clone(), exclude: Exclude { rebuildable: true, ..Default::default() }, ..Default::default() },
+            JobRoot { location: "loc:note".into(), name: "note.txt".into(), path: note.clone(), ..Default::default() },
+        ];
+        let job = Job { roots: roots.clone(), records: [("manifest".to_string(), b"{}".to_vec())].into(), ..Default::default() };
+        let whole = || run(&repo, &m, &job, &Default::default(), &|_| {}).unwrap().0;
+        let go = |last: &Snapshot, t: &Touched| quick(&repo, &m, last, &roots, t, None, &Default::default(), &|_| {}).unwrap();
+        let first = whole();
+        let same = |s: &Snapshot| {
+            // The one measure that counts: a whole backup right now would hold the same files.
+            let w = whole();
+            for (a, b) in s.roots.iter().zip(&w.roots) {
+                assert_eq!(repo.compare(Some(&a.tree), Some(&b.tree)).unwrap(), vec![], "{}", a.name);
+                assert_eq!((a.files, a.bytes), (b.files, b.bytes), "{}", a.name);
+            }
+            assert_eq!((s.stats.files, s.stats.bytes), (w.stats.files, w.stats.bytes));
+        };
+        assert!(go(&first, &Touched::default()).snapshot.is_none() && go(&first, &Touched::everything()).snapshot.is_none(), "nothing changed, so nothing is written");
+
+        let mut t = Touched::default();
+        t.add(&put("a/1/1.txt", "new text"), false);
+        t.add(&put("a/1/fresh.txt", "fresh"), true);
+        fs::remove_dir_all(docs.join("b/gone")).unwrap();
+        t.add(&docs.join("b/gone"), true);
+        fs::rename(docs.join("b/deep"), docs.join("b/moved")).unwrap();
+        t.add(&docs.join("b/deep"), true);
+        t.add(&docs.join("b/moved"), true);
+        t.add(&put("node/node_modules/lib/index.js", "made again"), true);
+        fs::write(&note, "two!").unwrap();
+        t.add(&note, false);
+        // Nobody told about this one, so it is not in it. That is what the whole backups are for.
+        let quiet = put("a/2/2.txt", "changed in silence");
+        let q = go(&first, &t);
+        let s = q.snapshot.unwrap();
+        assert!(s.is_quick() && !first.is_quick() && q.later.is_empty() && s.records.contains_key("manifest"));
+        let has = |s: &Snapshot, p: &str| repo.find(&s.roots[0].tree, p).unwrap();
+        assert!(has(&s, "b/moved/er/x.txt").is_some() && has(&s, "b/deep").is_none() && has(&s, "b/gone").is_none() && has(&s, "node/node_modules/lib").is_none());
+        assert_eq!(has(&s, "a/2/2.txt").unwrap().size, 3);
+        t.add(&quiet, false);
+        same(&go(&first, &t).snapshot.unwrap());
+
+        // A folder that was swapped for another one of the same name.
+        let last = whole();
+        fs::remove_dir_all(docs.join("a")).unwrap();
+        put("a/0/other/y.txt", "y");
+        let mut t = Touched::default();
+        t.add(&docs.join("a"), true);
+        same(&go(&last, &t).snapshot.unwrap());
+
+        // Open in a program that lets nobody read: the version from before stays, and it is remembered.
+        use std::os::windows::fs::OpenOptionsExt;
+        let last = whole();
+        let held = put("a/0/other/y.txt", "being written");
+        let mut t = Touched::default();
+        t.add(&held, false);
+        t.add(&put("a/0/z.txt", "z"), true);
+        let hold = fs::File::options().read(true).write(true).share_mode(0).open(&held).unwrap();
+        let q = go(&last, &t);
+        drop(hold);
+        assert_eq!(q.later, [held]);
+        let s = q.snapshot.unwrap();
+        assert_eq!((has(&s, "a/0/other/y.txt").unwrap().size, has(&s, "a/0/z.txt").is_some()), (1, true));
+    }
 
     #[test]
     fn patterns() {

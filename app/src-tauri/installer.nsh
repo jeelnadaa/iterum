@@ -4,6 +4,7 @@
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Iterum"
     DeleteRegKey HKCU "Software\Classes\*\shell\Iterum"
+    DeleteRegKey HKCU "Software\Classes\*\shell\IterumVersions"
     DeleteRegKey HKCU "Software\Classes\Directory\shell\Iterum"
     DeleteRegKey HKCU "Software\Classes\.iterum"
     DeleteRegKey HKCU "Software\Classes\Iterum.Backup"

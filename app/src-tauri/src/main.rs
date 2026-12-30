@@ -27,6 +27,7 @@ pub struct App {
     pub unsaved: AtomicBool,
     /// Files from Explorer that the window has not taken yet.
     waiting: Mutex<Vec<PathBuf>>,
+    versions: Mutex<Option<PathBuf>>,
     rescue: bool,
     quitting: AtomicBool,
     /// The page is drawn, but the window stays in the tray.
@@ -41,6 +42,8 @@ struct Start {
     hidden: bool,
     rescue: bool,
     add: Vec<PathBuf>,
+    /// Show earlier versions of this file.
+    versions: Option<PathBuf>,
     after: Option<u32>,
     data: Option<PathBuf>,
     self_test: Option<PathBuf>,
@@ -54,6 +57,7 @@ impl Start {
                 "--hidden" => s.hidden = true,
                 "--rescue" => s.rescue = true,
                 "--add" => s.add.extend(a.next().map(PathBuf::from)),
+                "--versions" => s.versions = a.next().map(PathBuf::from),
                 "--after" => s.after = a.next().and_then(|p| p.parse().ok()),
                 "--data" => s.data = a.next().map(PathBuf::from),
                 "--self-test" => s.self_test = a.next().map(PathBuf::from),
@@ -86,6 +90,9 @@ fn main() {
             if !s.add.is_empty() {
                 add(app, s.add);
             }
+            if let Some(p) = &s.versions {
+                let _ = app.emit("versions", p);
+            }
             if !s.hidden {
                 shell::show(app);
             }
@@ -110,10 +117,13 @@ fn main() {
                 }
             };
             let updates = update::Updates::new(&engine);
-            app.manage(App { engine: engine.clone(), updates, unsaved: AtomicBool::new(false), waiting: Mutex::new(start.add), rescue: start.rescue, quitting: AtomicBool::new(false), quiet: AtomicBool::new(start.hidden), redrawn: AtomicBool::new(false) });
+            app.manage(App { engine: engine.clone(), updates, unsaved: AtomicBool::new(false), waiting: Mutex::new(start.add), versions: Mutex::new(start.versions), rescue: start.rescue, quitting: AtomicBool::new(false), quiet: AtomicBool::new(start.hidden), redrawn: AtomicBool::new(false) });
             app.manage(guard);
             revive::window(&h)?;
             shell::tray(&h);
+            if !made_up {
+                shell::explorer_grows();
+            }
             session::watch(engine.clone());
             let e = engine.clone();
             std::thread::Builder::new().name("iterum-minute".into()).spawn(move || {
@@ -149,7 +159,7 @@ fn main() {
                         let _ = a.engine.db().set("told-tray", &true);
                         notify(app, "Iterum is still here", "It keeps your schedule from the tray, next to the clock. Right-click its icon there to quit.");
                     }
-                } else if a.engine.is_busy() || a.unsaved.load(Ordering::Relaxed) {
+                } else if a.engine.is_needed() || a.unsaved.load(Ordering::Relaxed) {
                     let _ = app.emit("closing", ());
                 } else {
                     quit_now(app);
@@ -226,6 +236,7 @@ fn call(app: State<App>, cmd: String, args: Value) -> Result<Value> {
 struct Started {
     version: String,
     add: Vec<PathBuf>,
+    versions: Option<PathBuf>,
     rescue: bool,
     /// The window broke and this is the next one.
     redrawn: bool,
@@ -242,6 +253,7 @@ fn started(app: State<App>, guard: State<update::Guard>) -> Started {
     Started {
         version: env!("CARGO_PKG_VERSION").into(),
         add: std::mem::take(&mut *app.waiting.lock().unwrap()),
+        versions: app.versions.lock().unwrap().take(),
         rescue: app.rescue,
         redrawn: app.redrawn.swap(false, Ordering::Relaxed),
         admin: iterum_core::win::is_admin(),
@@ -262,7 +274,7 @@ fn shown(app: AppHandle) {
 #[tauri::command(async)]
 fn quit(app: AppHandle, anyway: bool) -> bool {
     let a = app.state::<App>();
-    if !anyway && (a.engine.is_busy() || a.unsaved.load(Ordering::Relaxed)) {
+    if !anyway && (a.engine.is_needed() || a.unsaved.load(Ordering::Relaxed)) {
         return false;
     }
     quit_now(&app);
@@ -287,7 +299,7 @@ pub fn quit_now(app: &AppHandle) {
 #[tauri::command(async)]
 fn relaunch_admin(app: AppHandle) -> Result<()> {
     let a = app.state::<App>();
-    if a.engine.is_busy() {
+    if a.engine.is_needed() {
         return Err(Error::new(Code::WaitingOnItem, "wait until the work that is running is over, or stop it"));
     }
     shell::again_as_admin(a.engine.data())?;

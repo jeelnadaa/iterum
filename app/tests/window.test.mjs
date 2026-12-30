@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { look, madeUp, pages, start } from './page.mjs'
 
@@ -44,6 +45,8 @@ test('the first run: hand, look, passphrase, key', async () => {
 
 test('a backup, from the question why to reading it back', async () => {
   const { page } = old
+  // Nobody touches the keyboard here, which is when Iterum would practise a restore by itself.
+  await old.ask('settings_change', { with: { backup: { drill_days: 0 } } })
   await old.press('Next'); await old.titled('Which drives go?')
   await old.press('That’s right'); await old.titled('May I look things up?')
   await old.press('No, stay offline'); await old.titled('Found all this.')
@@ -192,6 +195,53 @@ test('a place that only adds is never cleaned up', async () => {
   await old.page.getByRole('switch', { name: 'Only add, never delete' }).click(); await old.page.locator('main button:not([aria-disabled=true])', { hasText: 'Clean up' }).waitFor(); quiet(old)
 })
 
+test('a restore is practised, and says what came back', async () => {
+  const { page } = old
+  // There are several places by now. Some are locked, and one was damaged on purpose.
+  const name = 'stick', at = (await old.ask('places')).find((x) => x.name === name), row = page.locator('.row .plain[aria-expanded]', { has: page.getByText(name, { exact: true }) })
+  if (!at.open || !at.remembered) await old.ask('place_open', { id: at.id, passphrase: phrase + ' too', remember: true })
+  await old.page.reload(); await page.locator('h1').first().waitFor()
+  await old.go('settings/storage'); await row.waitFor(); if ((await row.getAttribute('aria-expanded')) === 'false') await row.click()
+  const j = await old.work('drill', () => old.press('Practise a restore'))
+  assert.equal(j.state, 'done', JSON.stringify(j.error)); assert.deepEqual(j.result.bad, []); assert.ok(j.result.files > 20)
+  await page.getByText(/^Proven: \d+ files really came back/).waitFor(); await old.shot('drill'); quiet(old)
+})
+
+test('what changes is saved soon after, and every version can come back', async () => {
+  const { page } = old, file = join(pc.dir, 'old/C/Users/sam/Documents/Uni/thesis.docx')
+  const place = (await old.ask('places')).find((x) => x.name === 'stick').id, small = async () => (await old.ask('backups', { place })).backups.filter((b) => b.quick).length
+  await old.ask('schedule_set', { schedule: { place, on: true, when: 'change', hour: 3, after_minutes: 0 } })
+  await old.go('backups/schedule'); await old.titled('As you work.'); await old.shot('schedule-change')
+  // The last one is as it was, because later tests bring it back.
+  for (const text of ['version 0 of the thesis', 'version 1 of the thesis', 'only copy']) {
+    const was = await small(); writeFileSync(file, text)
+    for (let i = 0; i < 150 && (await small()) === was; i++) await page.waitForTimeout(300)
+    assert.equal(await small(), was + 1, 'nobody pressed anything')
+  }
+  await old.go('backups'); await page.getByText('3 small ones in between').waitFor(); await old.shot('small-ones')
+  await old.go(`backups/versions?path=${encodeURIComponent(file)}`); await old.titled('It was all of these.'); await page.getByText('The one you have').waitFor(); await old.shot('one-file')
+  assert.equal(await page.getByRole('button', { name: 'Put it beside mine' }).count(), 3)
+  assert.equal((await old.work('out', () => page.getByRole('button', { name: 'Put it beside mine' }).first().click())).state, 'done')
+  assert.equal(readFileSync(file.replace('.docx', ' (2).docx'), 'utf8'), 'version 1 of the thesis'); assert.equal(readFileSync(file, 'utf8'), 'only copy')
+  for (const x of await old.ask('schedules')) if (x.schedule.when === 'change') await old.ask('schedule_remove', { id: x.schedule.id })
+  rmSync(file.replace('.docx', ' (2).docx')); quiet(old)
+})
+
+test('a phone gets a test, and only a way that works is kept', async () => {
+  const { page } = old, got = []
+  const s = createServer((q, r) => { let b = ''; q.on('data', (x) => (b += x)); q.on('end', () => { got.push([q.url, b]); r.statusCode = q.url.includes('wrong') ? 404 : 200; r.end('{}') }) })
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${s.address().port}`
+  await old.go('settings/phone'); await old.titled('Silence is the problem.'); await old.press('Tell my phone')
+  assert.match(await old.dialog.getByLabel('Topic').inputValue(), /^iterum(-[a-z2-9]{5}){3}$/); await old.shot('phone-new')
+  await old.dialog.getByLabel('Another server').fill(at); await old.press('Send a test and keep it', old.dialog); await page.locator('dialog[open]').waitFor({ state: 'detached' })
+  assert.match(got[0][1], /this is a test/); await old.titled('It will call you.')
+  await old.press('Another way'); await old.dialog.getByText('Watchdog', { exact: true }).click(); await old.dialog.getByLabel('Address to call').fill(at + '/wrong'); await old.press('Send a test and keep it', old.dialog)
+  await old.dialog.getByText(/does not know this address/).waitFor(); assert.equal((await old.ask('alerts')).length, 1)
+  await old.dialog.getByText('Telegram', { exact: true }).click(); await old.shot('phone-telegram'); assert.deepEqual(await look(page), [])
+  await old.dialog.getByText('Email', { exact: true }).click(); await old.shot('phone-email'); assert.deepEqual(await look(page), []); await old.press('Cancel', old.dialog)
+  await old.shot('phone'); s.close(); quiet(old)
+})
+
 test('a template, and a setup for a friend with nothing personal in it', async () => {
   const { page } = old, file = join(pc.dir, 'mine.yaml')
   await old.go('places/templates'); await old.press(/^Developer PC/); await page.getByLabel('Its name').waitFor(); assert.equal((await old.ask('settings')).templates.length, 1)
@@ -332,4 +382,10 @@ test('closing the window ends Iterum, and nothing of it stays behind', async () 
   // Without /F this is the same as the cross in the corner.
   execFileSync('taskkill', ['/PID', String(p.pid)])
   assert.equal(await Promise.race([gone, new Promise((r) => setTimeout(r, 20000, 'still there'))]), 0)
+})
+
+test('Explorer opens the earlier versions of a file', async () => {
+  const file = join(pc.dir, 'old/C/Users/sam/Documents/Uni/thesis.docx')
+  old = await start(pc.dir, 'old', ['--versions', file])
+  await old.titled(/It was all of these|No earlier one/); await old.page.getByText('thesis.docx', { exact: true }).first().waitFor(); quiet(old)
 })

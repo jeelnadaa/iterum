@@ -13,7 +13,7 @@ const SubTabs = ({ at }: { at: string }) => <Tabs label="Activity" value={at} se
 
 // ---- Runs --------------------------------------------------------------------------------------
 
-const kinds: Record<string, [string, IconName]> = { backup: ['Backup', 'backups'], verify: ['Read back', 'eye'], cleanup: ['Clean-up', 'bin'], repair: ['Repair of a place', 'tool'], copy: ['Copy to another place', 'copy'], archive: ['One file', 'file'], usb: ['Reset USB', 'usb'], out: ['Copied out of a backup', 'file'], restore: ['Restore', 'restore'], uninstall: ['Uninstall', 'bin'], install: ['Install', 'app'], health: ['Check of this PC', 'activity'] }
+const kinds: Record<string, [string, IconName]> = { backup: ['Backup', 'backups'], verify: ['Read back', 'eye'], drill: ['Practised restore', 'restore'], cleanup: ['Clean-up', 'bin'], repair: ['Repair of a place', 'tool'], copy: ['Copy to another place', 'copy'], archive: ['One file', 'file'], usb: ['Reset USB', 'usb'], out: ['Copied out of a backup', 'file'], restore: ['Restore', 'restore'], uninstall: ['Uninstall', 'bin'], install: ['Install', 'app'], health: ['Check of this PC', 'activity'] }
 function outcome(r: Run): [Mark, string] {
   const s = r.summary ?? {}
   if (r.kind === 'restore') { const x = s as Summary; return x.overall === 'complete' ? ['ok', 'Complete'] : x.overall === 'undone' ? ['off', 'Undone'] : x.attention ? ['warn', `${x.attention} open`] : ['wait', x.state === 'running' ? 'Running' : 'Not finished'] }
@@ -21,6 +21,7 @@ function outcome(r: Run): [Mark, string] {
   if (r.state === 'stopped') return ['off', 'Stopped']
   if (r.state === 'running') return ['wait', 'Running']
   if (r.kind === 'backup') return s.problem_count ? ['warn', `${many(s.problem_count, 'file')} missing`] : s.checked ? ['ok', 'Read back'] : ['warn', 'Not read back']
+  if (r.kind === 'drill') return s.bad?.length ? ['bad', `${many(s.bad.length, 'file')} wrong`] : ['ok', `${many(s.files ?? 0, 'file')} came back`]
   if (s.good === false) return ['bad', 'Found damage']
   return ['ok', 'Done']
 }

@@ -1,12 +1,14 @@
 //! The engine behind Iterum. It has no window: the app and the command line both drive it.
 
 pub mod alarm;
+pub mod alerts;
 pub mod admin;
 pub mod apps;
 pub mod backup;
 pub mod certs;
 pub mod dav;
 pub mod db;
+pub mod drill;
 pub mod engine;
 pub mod env;
 pub mod exec;
@@ -24,6 +26,7 @@ pub mod machine;
 pub mod items;
 pub mod keybox;
 pub mod keys;
+pub mod live;
 pub mod look;
 pub mod own;
 pub mod packages;

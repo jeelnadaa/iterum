@@ -81,7 +81,7 @@ If the JSON of a folder is larger than 4 MiB, it is cut into pieces itself. The 
 
 ## Snapshots
 
-JSON with `schema` (1), `id`, `time` (Unix seconds), `parent`, `name`, `computer`, `user`, `made_with`, `roots`, `stats` and `records`. Unknown fields are kept.
+JSON with `schema` (1), `id`, `time` (Unix seconds), `parent`, `name`, `computer`, `user`, `made_with`, `roots`, `stats` and `records`. Unknown fields are kept. `quick: true` marks a backup made soon after a change: it is complete, but its `manifest` and everything besides the changed files come from its `parent`.
 
 Each root is one chosen folder: `location` (such as `loc:documents`; other records refer to this and not to the old path), `name`, `original`, `known_folder`, `volume`, `tree`, `files` and `bytes`. With `single: true` the choice was one file, which is the only node in `tree`.
 

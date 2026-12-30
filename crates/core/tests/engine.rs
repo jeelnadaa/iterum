@@ -366,6 +366,8 @@ fn schedules_run_by_themselves_and_leave_new_things_for_a_person() {
     let far = id(&app.ask("place_new", json!({ "at": folder(s.dir.path().join("far")), "passphrase": PASS }))["place"], "id").to_string();
     assert_eq!(app.no("schedule_set", json!({ "schedule": { "place": far, "on": true, "when": "daily" } })).code, Code::AuthRequired, "nobody could type its passphrase");
     let sc = app.ask("schedule_set", json!({ "schedule": { "place": place, "on": true, "when": "daily" } }));
+    // Otherwise it practises a restore when nobody uses the PC that runs this test.
+    app.ask("settings_change", json!({ "with": { "backup": { "drill_days": 0 } } }));
     app.e.tick().unwrap();
     assert!(!app.e.is_busy(), "a new schedule does not start at once");
     // The PC was off for days.
@@ -734,4 +736,154 @@ fn an_online_folder_is_a_place_like_any_other() {
     new.job("restore_start", json!({ "hash": plan["hash"] }));
     assert_eq!(read(s.new.home().join("Documents/Uni/thesis.docx")), "only copy");
     new.e.close();
+}
+
+/// Now, with every place at hand and nobody at the keyboard.
+fn quiet_moment(app: &App) -> iterum_core::watch::Moment {
+    iterum_core::watch::Moment { time: iterum_core::format::now(), idle: 9999, reachable: list(&app.ask("places", json!({}))).iter().map(|p| id(p, "id").to_string()).collect(), ..Default::default() }
+}
+
+#[test]
+fn a_change_is_saved_soon_after_and_the_file_has_earlier_versions() {
+    let s = setup();
+    let (app, place, _) = first_day(&s);
+    let doc = s.old.home().join("Documents/Uni/thesis.docx");
+    let whole = app.job("backup", json!({ "place": place }));
+    app.ask("schedule_set", json!({ "schedule": { "place": place, "on": true, "when": "change", "hour": 20 } }));
+    app.ask("settings_change", json!({ "with": { "backup": { "drill_days": 0 } } }));
+    let mut had = String::new();
+    // Ticks until a quick backup ended.
+    let mut quick = || {
+        for _ in 0..200 {
+            app.e.by_itself(&quiet_moment(&app));
+            let j = app.ask("job", json!({}));
+            if j["kind"] == "quick" && j["id"] != had.as_str() {
+                let r = app.e.wait().unwrap();
+                had = r.id;
+                return r.result;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("nothing happened: {:#}", app.ask("job", json!({})));
+    };
+    // Nobody listened before, so everything is looked at once. Nothing is new.
+    assert_eq!(quick()["saved"], false);
+    for text in ["chapter two", "chapter three"] {
+        put(doc.clone(), text);
+        let r = quick();
+        assert_eq!([&r["saved"], &r["good"], &r["much_changed"]], [&json!(true), &json!(true), &json!(false)], "{r:#}");
+    }
+    let all = app.ask("backups", json!({}));
+    let kinds: Vec<bool> = list(&all["backups"]).iter().map(|b| b["quick"] == true).collect();
+    assert_eq!(kinds.iter().filter(|q| **q).count(), 2, "{kinds:?}");
+    let v = app.ask("versions_of", json!({ "path": doc }));
+    let found = &v["found"][0];
+    assert_eq!((list(&found["versions"]).len(), found["path"].as_str()), (3, Some("Uni/thesis.docx")), "{v:#}");
+    let out = s.dir.path().join("older");
+    app.job("look_out", json!({ "place": place, "snapshot": found["versions"][1]["snapshot"], "picks": [{ "location": found["location"], "path": found["path"] }], "to": out }));
+    assert_eq!(read(out.join("thesis.docx")), "chapter two");
+    assert!(list(&app.ask("versions_of", json!({ "path": s.old.home().join("Documents/never.txt") }))["found"]).is_empty());
+    assert!(app.ask("places", json!({}))[0]["last_quick"].as_i64().unwrap() > 0);
+    // A quick one is no reason to say that the PC can be wiped: apps and settings in it are older.
+    let w = app.job("wipe_check", json!({}));
+    assert!(w["newest"].is_null() || w["newest"]["time"] == whole["time"], "{:#}", w["newest"]);
+
+    // Work of a person goes first.
+    app.ask("schedule_set", json!({ "schedule": { "place": place, "on": true, "when": "daily", "hour": 20 } }));
+    for n in 0..30 {
+        put(s.old.home().join(format!("Documents/new {n}.txt")), "x");
+    }
+    app.job("scan", json!({}));
+    app.job("backup", json!({ "place": place }));
+}
+
+#[test]
+fn a_restore_is_practised_and_told_about() {
+    let s = setup();
+    let (app, place, _) = first_day(&s);
+    app.job("backup", json!({ "place": place }));
+    let before = everything(&s.old);
+    let d = app.job("drill", json!({ "place": place }));
+    assert!(d["files"].as_u64().unwrap() > 20 && d["bad"] == json!([]) && d["folders"] == d["of"], "{d:#}");
+    let left: Vec<String> = diff(&before, &everything(&s.old)).into_iter().filter(|l| !l.contains(r"Local\Iterum")).collect();
+    assert_eq!(left, Vec::<String>::new(), "practising changes nothing");
+    assert_eq!(app.ask("places", json!({}))[0]["drill"]["files"], d["files"]);
+    // By itself only when it is time again.
+    let runs = |app: &App| list(&app.ask("runs", json!({}))).iter().filter(|r| r["kind"] == "drill").count();
+    app.e.by_itself(&quiet_moment(&app));
+    assert_eq!(runs(&app), 1);
+    let later = iterum_core::watch::Moment { time: iterum_core::format::now() + 31 * 86_400, ..quiet_moment(&app) };
+    app.e.by_itself(&iterum_core::watch::Moment { idle: 10, ..later.clone() });
+    app.e.by_itself(&iterum_core::watch::Moment { on_battery: true, ..later.clone() });
+    assert_eq!(runs(&app), 1, "not while somebody works or on battery");
+    app.e.by_itself(&later);
+    app.e.wait().unwrap();
+    assert_eq!((runs(&app), list(&app.ask("drills", json!({ "place": place }))).len()), (2, 2));
+}
+
+#[test]
+fn a_phone_hears_when_backups_stop() {
+    use std::io::{Read, Write};
+    let s = setup();
+    let (app, place, _) = first_day(&s);
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", l.local_addr().unwrap());
+    let got: Arc<Mutex<Vec<String>>> = Arc::default();
+    let to = got.clone();
+    std::thread::spawn(move || {
+        for mut c in l.incoming().flatten() {
+            let (mut all, mut b) = (vec![], [0; 4096]);
+            c.set_read_timeout(Some(std::time::Duration::from_millis(300))).unwrap();
+            while let Ok(n) = c.read(&mut b) {
+                all.extend(&b[..n]);
+                if n == 0 || all.ends_with(b"}") || all.starts_with(b"GET") {
+                    break;
+                }
+            }
+            to.lock().unwrap().push(String::from_utf8_lossy(&all).into_owned());
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        }
+    });
+    let heard = || std::mem::take(&mut *got.lock().unwrap());
+    let c = app.ask("alert_save", json!({ "channel": { "kind": "ntfy", "on": true, "server": at }, "hidden": { "main": "iterum-made-up" } }));
+    app.ask("alert_save", json!({ "channel": { "kind": "ping", "on": true }, "hidden": { "main": format!("{at}/alive") } }));
+    assert!(!app.ask("alerts", json!({})).to_string().contains("made-up") && app.ask("alert_topic_of", json!({ "id": c["id"] })) == "iterum-made-up");
+    app.ask("alert_test", json!({ "id": c["id"] }));
+    assert!(heard()[0].contains("this is a test"));
+    app.e.by_itself(&Default::default());
+    assert_eq!(heard(), Vec::<String>::new(), "nothing is wrong yet, and nothing worked yet either");
+
+    // Times are in whole seconds.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    app.job("backup", json!({ "place": place }));
+    app.e.by_itself(&Default::default());
+    assert!(heard()[0].starts_with("GET /alive"), "the watchdog hears that a backup worked");
+    app.e.by_itself(&Default::default());
+    assert_eq!(heard(), Vec::<String>::new());
+
+    // Five days go by.
+    let ago = |days: i64| {
+        for k in ["places", "alerts"] {
+            let mut v: Value = app.e.db().get(k).unwrap().unwrap();
+            for x in v.as_array_mut().unwrap() {
+                for f in ["last_backup", "added"] {
+                    if x[f].as_i64().unwrap_or(0) > 0 {
+                        x[f] = json!(iterum_core::format::now() - days * 86_400);
+                    }
+                }
+            }
+            app.e.db().set(k, &v).unwrap();
+        }
+    };
+    ago(5);
+    app.e.by_itself(&Default::default());
+    let h = heard();
+    assert!(h.len() == 1 && h[0].contains("Nothing has been backed up for 5 days.") && !h[0].contains("Stick"), "{h:?}");
+    app.e.by_itself(&Default::default());
+    assert_eq!(heard(), Vec::<String>::new(), "once");
+    app.job("backup", json!({ "place": place }));
+    app.e.by_itself(&Default::default());
+    assert!(heard().iter().any(|m| m.contains("all is well again")));
+    app.ask("alert_remove", json!({ "id": c["id"] }));
+    assert_eq!(list(&app.ask("alerts", json!({}))).len(), 1);
 }

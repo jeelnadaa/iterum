@@ -88,4 +88,4 @@ export const category: Record<string, string> = { app: 'Apps', my_app: 'My apps'
 export const fate: Record<string, string> = { erase: 'Gets erased', stay: 'Stays', unsure: 'Not sure' }
 export const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 /** What a job is doing, from its measured progress. */
-export const stages: Record<string, string> = { scan: 'Looking', copy: 'Copying', check: 'Reading back', verify: 'Reading back', read: 'Reading', write: 'Writing', wipe: 'Checking', health: 'Checking', look: 'Reading the backup' }
+export const stages: Record<string, string> = { scan: 'Looking', copy: 'Copying', check: 'Reading back', drill: 'Practising', verify: 'Reading back', read: 'Reading', write: 'Writing', wipe: 'Checking', health: 'Checking', look: 'Reading the backup' }

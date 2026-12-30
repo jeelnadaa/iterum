@@ -8,8 +8,9 @@ import { act, change, confirm, doing, go, link, opened, to, toast, use, useAsk, 
 import type { Backup, Drive, Entry, Place, Schedule as Plan } from '../types'
 import { ago, base, clock, day, days, list, many, num, size, when } from '../words'
 import { useDrives } from './drives'
+import { VersionsPage } from './versions'
 
-const SubTabs = ({ at }: { at: string }) => <Tabs label="Backups" value={at} set={(v) => go(v === 'list' ? 'backups' : 'backups/' + v)} tabs={[{ v: 'list', t: 'All backups' }, { v: 'inside', t: 'Look inside' }, { v: 'compare', t: 'Compare' }, { v: 'usb', t: 'Reset USB' }, { v: 'schedule', t: 'Schedule' }]} />
+const SubTabs = ({ at }: { at: string }) => <Tabs label="Backups" value={at} set={(v) => go(v === 'list' ? 'backups' : 'backups/' + v)} tabs={[{ v: 'list', t: 'All backups' }, { v: 'inside', t: 'Look inside' }, { v: 'versions', t: 'One file' }, { v: 'compare', t: 'Compare' }, { v: 'usb', t: 'Reset USB' }, { v: 'schedule', t: 'Schedule' }]} />
 export interface All { backups: Backup[]; closed: { place: string; name: string; error: { code: string; message: string } | null; known: any[] }[]; notes: { place: string; kind: string; text: string }[] }
 export const useBackups = () => { const a = useAsk<All>('backups'); return { ...a, l: [...(a.v?.backups ?? [])].sort((x, y) => x.time - y.time) } }
 export const nameOf = (b: { name: string; time: number }) => b.name || when(b.time)
@@ -41,7 +42,7 @@ function Alarmed({ a }: { a: Alarm }) {
 }
 
 function List() {
-  const a = useBackups(), l = a.l, [pick, setPick] = useState(''), [on, setOn] = useState(''), places = usePlaces(), detailed = useSettings().look.detailed, alarm = useAsk<Alarm | null>('alarm').v
+  const a = useBackups(), [small, setSmall] = useState(false), quick = a.l.filter((b) => b.quick && !b.trashed), whole = a.l.filter((b) => !b.quick), l = small || !whole.length ? a.l : a.l.filter((b) => !b.quick || b.pinned || b.damaged.length > 0), [pick, setPick] = useState(''), [on, setOn] = useState(''), places = usePlaces(), detailed = useSettings().look.detailed, alarm = useAsk<Alarm | null>('alarm').v
   const at = Math.max(0, l.findIndex((b) => key(b) === (on || pick))), i = (on || pick) && l.some((b) => key(b) === (on || pick)) ? at : l.length - 1, s = l[i], most = Math.max(1, ...l.map((b) => b.bytes))
   if (!a.v) return <Page title="Your backups." scene={['hand', { pose: 'open', lift: 0.14, gesture: 'still' }]} tabs={<SubTabs at="list" />}>{a.err ? <Oops e={a.err} /> : <Wait />}</Page>
   if (!l.length) return (
@@ -61,11 +62,12 @@ function List() {
       <div className="rows" onPointerLeave={() => setOn('')}>{l.map((b, k) => (
         <div className={`row ${k === i ? 'sel' : ''} ${b.trashed ? 'gone' : ''}`} key={key(b)} onPointerEnter={() => setOn(key(b))}>
           <button type="button" className={`tile ${k === i ? 'hot' : ''}`} aria-label={`Select ${nameOf(b)}`} aria-pressed={k === i} onClick={() => { sound.press(); setPick(key(b)) }}><Icon n={b.damaged.length ? 'bang' : b.pinned ? 'star' : 'backups'} /></button>
-          <span><b>{nameOf(b)}</b> {b.pinned && <span className="note">Kept for good</span>}<small>{b.name && `${when(b.time)}. `}{size(b.bytes)}, on {b.place_name}{b.computer && `, from ${b.computer}`}{b.trashed ? `. Goes on ${day(b.trashed + 14 * 86400)}` : ''}</small>{detailed && <small className="mono">{b.id}</small>}</span>
+          <span><b>{nameOf(b)}</b> {b.quick && <span className="note">Changes only</span>} {b.pinned && <span className="note">Kept for good</span>}<small>{b.name && `${when(b.time)}. `}{size(b.bytes)}, on {b.place_name}{b.computer && `, from ${b.computer}`}{b.trashed ? `. Goes on ${day(b.trashed + 14 * 86400)}` : ''}</small>{detailed && <small className="mono">{b.id}</small>}</span>
           <span className="end">{mark(b)}{b.trashed ? <Btn small icon="undo" onClick={() => void doing('untrash', { place: b.place, id: b.id }, 'It stays.')}>Keep it</Btn> : <>
             <Btn small {...link(to('backups/inside', { place: b.place, snapshot: b.id }))}>Look inside</Btn><Btn small icon="restore" {...link(to('restore/wizard/choose', { place: b.place, snapshot: b.id }))} label={`Restore ${nameOf(b)}`} tip="Restore from this one" />
             <Btn small icon="star" pressed={b.pinned} label={b.pinned ? 'Stop keeping it for good' : 'Keep it for good'} tip={b.pinned ? 'It is kept for good. Press to let the usual rules decide' : 'Cleaning up never removes it'} onClick={() => void doing('pin', { place: b.place, id: b.id, on: !b.pinned })} /><Btn small kind="quiet" icon="bin" label={`Throw away ${nameOf(b)}`} tip={b.pinned ? undefined : 'It waits 7 days first'} off={b.pinned && 'It is kept for good. Take the star off first'} onClick={() => void bin(b)} /></>}</span>
         </div>)).reverse()}</div>
+      {quick.length > 0 && whole.length > 0 && <div className="box"><b>{many(quick.length, 'small one')} in between</b><p className="note">Saved soon after you changed something, last {ago(quick.at(-1)!.time)}. Those of the last day all stay, then one a day for a month.</p><div className="line"><Btn small pressed={small} onClick={() => setSmall(!small)}>{small ? 'Hide them' : 'Show them'}</Btn><Btn small icon="clock" {...link('backups/versions')}>Find a version of a file</Btn></div></div>}
     </Page>
   )
 }
@@ -209,7 +211,7 @@ function Usb() {
 
 const calArt = ['.#.....#.', '#########', '#ooooooo#', '#########', '#.#.#.#.#', '#.......#', '#.#.#.o.#', '#########']
 interface Due { schedule: Plan; next: number | null; due: { due: 'no' | 'yes' | 'waits'; why?: string }; place: { name: string; remembered: boolean } | null }
-const blank = (place: string): Plan => ({ id: '', place, on: true, when: 'weekly', hour: 20, minute: 0, day: 6, idle_minutes: 0, mains_only: true, unmetered_only: true, paused: '', last_try: 0, last_good: 0, last_error: '' })
+const blank = (place: string): Plan => ({ id: '', place, on: true, when: 'change', hour: 20, minute: 0, day: 6, idle_minutes: 0, after_minutes: 5, mains_only: true, unmetered_only: true, paused: '', last_try: 0, last_good: 0, last_error: '' })
 
 function Schedule() {
   const a = useAsk<Due[]>('schedules'), places = usePlaces(), s = useSettings(), background = use((x) => x.start.background), l = a.v ?? [], usable = places.v?.filter((p) => p.can_write) ?? [], keep = s.backup.keep
@@ -217,7 +219,7 @@ function Schedule() {
   const keeps: Record<string, [string, typeof keep]> = { usual: ['Daily for a week, weekly for a month, monthly for a year', { last: 3, daily: 7, weekly: 4, monthly: 12 }], few: ['The last 5', { last: 5, daily: 0, weekly: 0, monthly: 0 }], many: ['Daily for a month, weekly for a year, monthly for 5 years', { last: 10, daily: 30, weekly: 52, monthly: 60 }] }
   const now = Object.entries(keeps).find(([, v]) => JSON.stringify(v[1]) === JSON.stringify({ last: keep.last, daily: keep.daily, weekly: keep.weekly, monthly: keep.monthly }))?.[0] ?? 'own', first = l.find((x) => x.schedule.on)
   return (
-    <Page title={first ? (first.schedule.when === 'weekly' ? `Every ${days[first.schedule.day]}.` : first.schedule.when === 'daily' ? 'Every day.' : 'When it’s plugged in.') : 'Let it remember.'} scene={['picture', { art: calArt }]} tabs={<SubTabs at="schedule" />} lead="A backup you have to remember is one you’ll forget."
+    <Page title={first ? (first.schedule.when === 'weekly' ? `Every ${days[first.schedule.day]}.` : first.schedule.when === 'daily' ? 'Every day.' : first.schedule.when === 'change' ? 'As you work.' : 'When it’s plugged in.') : 'Let it remember.'} scene={['picture', { art: calArt }]} tabs={<SubTabs at="schedule" />} lead="A backup you have to remember is one you’ll forget."
       foot={usable.length ? <Btn kind={l.length ? 'plain' : 'main'} icon="plus" onClick={() => void add()}>{l.length ? 'Another schedule' : 'Back up by itself'}</Btn> : undefined}>
       <Oops e={a.err ?? places.err} />
       {places.v && !usable.length && <Empty icon="usb" title="There is no place for backups yet." actions={<Btn kind="main" icon="plus" {...link('settings/storage')}>Add one</Btn>} />}
@@ -233,9 +235,10 @@ function One({ x, places }: { x: Due; places: Place[] }) {
   const s = x.schedule, put = (w: Partial<Plan>) => void doing('schedule_set', { schedule: { ...s, ...w } }), at = `${String(s.hour).padStart(2, '0')}:${String(s.minute).padStart(2, '0')}`
   return (
     <div className="box"><Switch on={s.on} set={(on) => put({ on })} label={`To ${x.place?.name ?? 'a place that is gone'}`} note={!s.on ? 'Off' : x.due.due === 'waits' ? `Waits: ${x.due.why}` : x.due.due === 'yes' ? 'Starts in a moment' : x.next ? `Next: ${when(x.next)}` : s.when === 'connected' ? 'When the drive is plugged in, at most once a day' : ''} />
-      <div className="line"><Select label="When" value={s.when} set={(w) => put({ when: w as Plan['when'] })} options={[['daily', 'Every day'], ['weekly', 'Every week'], ['connected', 'When it’s plugged in']]} />{s.when === 'weekly' && <Select label="Day" value={String(s.day)} set={(d) => put({ day: +d })} options={days.map((d, i) => [String(i), d])} />}
-        {s.when !== 'connected' && <div className="field"><label htmlFor={s.id + 't'}>Time</label><input id={s.id + 't'} type="time" defaultValue={at} onBlur={(e) => { const [h, m] = e.target.value.split(':').map(Number); if (!Number.isNaN(h) && e.target.value !== at) put({ hour: h, minute: m }) }} /></div>}
+      <div className="line"><Select label="When" value={s.when} set={(w) => put({ when: w as Plan['when'] })} options={[['change', 'Soon after something changes'], ['daily', 'Every day'], ['weekly', 'Every week'], ['connected', 'When it’s plugged in']]} />{s.when === 'weekly' && <Select label="Day" value={String(s.day)} set={(d) => put({ day: +d })} options={days.map((d, i) => [String(i), d])} />}
+        {s.when !== 'connected' && <div className="field"><label htmlFor={s.id + 't'}>{s.when === 'change' ? 'Whole one at' : 'Time'}</label><input id={s.id + 't'} type="time" defaultValue={at} onBlur={(e) => { const [h, m] = e.target.value.split(':').map(Number); if (!Number.isNaN(h) && e.target.value !== at) put({ hour: h, minute: m }) }} /></div>}
         {places.length > 1 && <Select label="Where" value={s.place} set={(place) => put({ place })} options={places.filter((p) => p.remembered || p.id === s.place).map((p) => [p.id, p.name])} />}</div>
+      {s.when === 'change' && <><Select label="Wait until it was quiet for" value={String(s.after_minutes)} set={(v) => put({ after_minutes: +v })} options={[['1', '1 minute'], ['5', '5 minutes'], ['15', '15 minutes'], ['60', '1 hour']]} /><p className="note">Your folders, projects and saved games are followed, and only what changed is saved. Once a day everything is, with apps and settings. <Learn of="changes">More about this</Learn></p></>}
       <Fold title="Only when"><Switch on={s.mains_only} set={(mains_only) => put({ mains_only })} label="The PC is plugged in" /><Switch on={s.unmetered_only} set={(unmetered_only) => put({ unmetered_only })} label="The connection isn’t metered" note="Only matters for online places." /><Switch on={s.idle_minutes > 0} set={(v) => put({ idle_minutes: v ? 10 : 0 })} label="Nobody has used the PC for 10 minutes" /></Fold>
       {x.place && !x.place.remembered && <Status k="bad">Windows doesn’t have the key for this place, so it can’t run by itself.</Status>}
       {s.paused && <Status k="wait">{s.paused}</Status>}
@@ -245,5 +248,5 @@ function One({ x, places }: { x: Due; places: Place[] }) {
 }
 
 export function BackupPages({ at }: { at?: string }) {
-  return at === 'inside' ? <Inside /> : at === 'compare' ? <Compare /> : at === 'usb' ? <Usb /> : at === 'schedule' ? <Schedule /> : <List />
+  return at === 'versions' ? <VersionsPage tabs={<SubTabs at="versions" />} /> : at === 'inside' ? <Inside /> : at === 'compare' ? <Compare /> : at === 'usb' ? <Usb /> : at === 'schedule' ? <Schedule /> : <List />
 }

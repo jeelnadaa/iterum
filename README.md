@@ -7,6 +7,9 @@ A Windows app that backs up your PC, helps you through a reset, and puts everyth
 - **Files, apps, settings and developer tools** come back together, to the right place on the new PC.
 - **Private keys** are recognised by what is inside them: SSH, GPG, app signing, certificates and keys of other backups. Iterum says what each one is for, and keeps them in an encrypted vault once you agree.
 - **Is it safe to wipe?** One page says what would be lost if you reset the PC now.
+- **As you work.** A few minutes after you change something, it is saved. Every file has earlier versions, also in Explorer's menu.
+- **Proven, not hoped.** Once a month Iterum really restores a sample of your files, compares it and tells you.
+- **It calls you** when backups stop: through ntfy, Telegram or email, and through a watchdog when the PC itself is off.
 - **Ransomware:** when something starts encrypting your files, Iterum warns you and holds on to the last good backup.
 - **Your storage:** a USB drive, a second disk, a network folder, S3, or a WebDAV folder such as Nextcloud. All of it is encrypted on your PC first.
 

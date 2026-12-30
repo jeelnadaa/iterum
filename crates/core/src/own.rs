@@ -47,6 +47,8 @@ group!(Backup {
     /// Items whose installer comes along: `none`, `hard` (not easy to get again) or `all`.
     installers: String = "hard".into(),
     with_settings: bool = true,
+    /// How often a restore is practised by itself. 0 is never.
+    drill_days: i64 = 30,
     /// Kinds that join the next backup without asking.
     include_new: Vec<String> = vec![],
     keep: Keep2 = Keep2::default(),
@@ -73,9 +75,19 @@ group!(Updates {
     skip: String = String::new(),
 });
 group!(Warn {
+    /// 0 is never.
     limit_days: i64 = 30,
     notify: bool = true,
     off: Vec<String> = vec![],
+});
+
+group!(Alerts {
+    /// Tell a phone when nothing was backed up for so long. 0 is never.
+    quiet_days: i64 = 3,
+    /// A word every week that all is well, so that silence means something.
+    weekly: bool = false,
+    /// What this PC is called in the messages.
+    pc: String = String::new(),
 });
 
 /// What to restore, without where a backup is.
@@ -98,6 +110,7 @@ pub struct Settings {
     pub vault: VaultRules,
     pub updates: Updates,
     pub warnings: Warn,
+    pub alerts: Alerts,
     pub schedules: Vec<Schedule>,
     pub templates: Vec<Template>,
     pub profiles: Vec<Profile>,
@@ -145,11 +158,14 @@ fn check(s: &Settings) -> Result<()> {
         && one_of(&s.updates.mode, &["auto", "ask", "tell", "off"])
         && one_of(&s.updates.channel, &["stable", "preview"])
         && one_of(&s.backup.installers, &["none", "hard", "all"])
-        && (1..=3650).contains(&s.warnings.limit_days)
-        && (1..=240).contains(&s.vault.lock_minutes)
+        && (0..=3650).contains(&s.warnings.limit_days)
+        && s.vault.lock_minutes <= 240
         && (5..=600).contains(&s.vault.clear_seconds)
         && (80..=200).contains(&s.look.text)
-        && s.backup.keep.last > 0;
+        && s.backup.keep.last > 0
+        && (0..=365).contains(&s.backup.drill_days)
+        && (0..=365).contains(&s.alerts.quiet_days)
+        && s.alerts.pc.chars().count() <= 60;
     if ok { Ok(()) } else { Err(Error::new(Code::FormatUnsupported, "that value is outside of what this setting can be")) }
 }
 
@@ -159,7 +175,8 @@ pub fn own_recipes(db: &Db) -> Result<Vec<Recipe>> {
 
 // ---- taking settings along -------------------------------------------------------------
 
-const GROUPS: [(&str, &str); 12] = [
+const GROUPS: [(&str, &str); 13] = [
+    ("alerts", "When your phone is told"),
     ("look", "Look and sound"),
     ("backup", "What backups leave out and keep"),
     ("looking", "How Iterum looks around"),
@@ -354,7 +371,7 @@ mod tests {
     fn values_change_one_by_one_and_are_checked() {
         let (_d, db) = db();
         assert_eq!(change(&db, &json!({ "look": { "sound": false } })).unwrap().look, Look { sound: false, ..Default::default() });
-        assert!(change(&db, &json!({ "look": { "mode": "loud" } })).is_err() && change(&db, &json!({ "warnings": { "limit_days": 0 } })).is_err());
+        assert!(change(&db, &json!({ "look": { "mode": "loud" } })).is_err() && change(&db, &json!({ "warnings": { "limit_days": -1 } })).is_err());
         assert!(!get(&db).unwrap().look.sound, "the earlier change is still there");
     }
 

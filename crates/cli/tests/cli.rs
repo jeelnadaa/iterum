@@ -59,6 +59,9 @@ fn a_backup_and_a_restore_without_a_window() {
     assert!(old.ok(&["found"], "").contains("Documents"));
     assert!(old.ok(&["backups"], "").contains("Stick"));
     assert!(old.ok(&["verify"], "").contains("Everything can be read"));
+    assert!(old.ok(&["drill"], "").contains("2 files came back"));
+    let thesis = old.m.profile().join("Documents/thesis.docx");
+    assert!(old.ok(&["versions", thesis.to_str().unwrap()], "").contains("Stick, backup"));
     let (code, out, _) = old.cli(&["reset-check"], "");
     assert!(code == 1 && out.contains("Do not reset this PC yet."), "nobody confirmed the drives: {out}");
 

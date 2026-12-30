@@ -20,6 +20,8 @@ use winreg::RegKey;
 use winreg::enums::HKEY_CURRENT_USER;
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+/// Only for files.
+const VERSIONS: &str = r"Software\Classes\*\shell\IterumVersions";
 const MENUS: [&str; 2] = [r"Software\Classes\*\shell\Iterum", r"Software\Classes\Directory\shell\Iterum"];
 
 pub fn show(app: &AppHandle) {
@@ -63,7 +65,7 @@ pub fn tray(app: &AppHandle) {
                 }
                 t.on_menu_event(|app, e| match e.id.as_ref() {
                     "quit" => {
-                        if app.state::<App>().engine.is_busy() {
+                        if app.state::<App>().engine.is_needed() {
                             show(app);
                             let _ = app.emit("closing", ());
                         } else {
@@ -108,18 +110,25 @@ pub fn start_with_windows(on: bool) -> Result<()> {
     }
     Ok(())
 }
+/// Somebody who had the entry before gets what a newer Iterum adds to it.
+pub fn explorer_grows() {
+    let ours = || Some(hkcu().open_subkey(format!(r"{}\command", MENUS[1])).ok()?.get_value::<String, _>("").ok()?.contains(&me().ok()?));
+    if ours() == Some(true) && hkcu().open_subkey(VERSIONS).is_err() {
+        let _ = explorer(true);
+    }
+}
 pub fn explorer_is_on() -> bool {
     hkcu().open_subkey(MENUS[1]).is_ok()
 }
 /// “Add to Iterum” in the right-click menu of files and folders, and `.iterum` files that open here.
 pub fn explorer(on: bool) -> Result<()> {
     let exe = me()?;
-    for m in MENUS {
+    for (m, title, how) in [(MENUS[0], "Add to Iterum", "--add"), (MENUS[1], "Add to Iterum", "--add"), (VERSIONS, "Earlier versions in Iterum", "--versions")] {
         if on {
             let k = hkcu().create_subkey(m)?.0;
-            k.set_value("", &"Add to Iterum")?;
+            k.set_value("", &title)?;
             k.set_value("Icon", &format!("\"{exe}\""))?;
-            hkcu().create_subkey(format!(r"{m}\command"))?.0.set_value("", &format!("\"{exe}\" --add \"%1\""))?;
+            hkcu().create_subkey(format!(r"{m}\command"))?.0.set_value("", &format!("\"{exe}\" {how} \"%1\""))?;
         } else if hkcu().open_subkey(m).is_ok() {
             hkcu().delete_subkey_all(m)?;
         }
