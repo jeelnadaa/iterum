@@ -7,12 +7,20 @@ Most tests run on a **made-up PC**: a temporary folder that plays `C:` and `D:`,
 | Format | Every byte comes back. Damage, wrong passphrases, cut-off writes and hostile archives are noticed. | `cargo test -p iterum-format` |
 | Engine | Scan, backup, restore, undo, vault, rescue, sharing. A planted list of things must all turn up. A program is stopped at every step of a restore and continues. | `cargo test -p iterum-core` |
 | Tools | The command line and the recovery tool, as programs. | `cargo test -p iterum-cli -p iterum-recover` |
-| Online storage | A backup in a real S3 server and back. | see below |
+| Online storage | A backup in a real S3 server, in one that refuses to delete, and in a real WebDAV server, and back. | see below |
 | Window | The real program, clicked and typed into, on two made-up PCs. Then every page in five sizes, by day and night. | see below |
 
 ## Real Windows
 
-`crates/core/tests/windows.rs` installs and removes real apps, a driver, a Windows feature and a small Linux, through the real helper. `scripts/check-release.mjs` installs a release, updates it and removes it. Both change the PC, so they refuse to start unless `ITERUM_THROWAWAY_PC=yes` is set. GitHub runs them on machines that are deleted afterwards. **Don't run them on your own PC.**
+`crates/core/tests/windows.rs` installs and removes real apps from WinGet, Chocolatey and Scoop, a driver, a Windows feature and a small Linux, through the real helper. It also
+
+- makes certificates, a file that Windows encrypts, an SSH key and a GPG key, takes them away and brings them back, then lets Windows, OpenSSH and GnuPG use them,
+- reads an old drive with the registry of a real Windows,
+- plays a cloud service with a file that is only online,
+- moves a Docker volume with its owners and permissions,
+- makes a restore point, on a Windows 11 for ARM, because Windows Server has none.
+
+ `scripts/check-release.mjs` installs a release, updates it and removes it. Both change the PC, so they refuse to start unless `ITERUM_THROWAWAY_PC=yes` is set. GitHub runs them on machines that are deleted afterwards. **Don't run them on your own PC.**
 
 ## The window
 
@@ -29,8 +37,14 @@ npm run test -w iterum
 ```
 cargo install s3s-fs --features binary --locked
 $env:ITERUM_S3_SERVER = "$HOME\.cargo\bin\s3s-fs.exe"
-cargo test -p iterum-core --test s3 -- --ignored
+cargo test -p iterum-core --test s3 -- --ignored s3_server
+
+cargo install dufs --locked
+$env:ITERUM_DAV_SERVER = "$HOME\.cargo\bin\dufs.exe"
+cargo test -p iterum-core --test s3 -- --ignored online_folder
 ```
+
+The test with an object lock needs a MinIO server, see `check.yml`.
 
 ## A made-up PC to click through
 

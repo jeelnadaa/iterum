@@ -7,7 +7,7 @@ flowchart LR
   E -- named pipe, fixed list of operations --> H[iterum-helper, as administrator]
   E --> F[iterum-format]
   R[iterum-recover] --> F
-  F --> S[(Folder, drive, network or S3)]
+  F --> S[(Folder, drive, network, S3 or WebDAV)]
 ```
 
 | Part | Task |

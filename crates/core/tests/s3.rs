@@ -17,7 +17,7 @@ impl Drop for Server {
 
 #[test]
 #[ignore = "needs an S3 server"]
-fn a_backup_goes_online_and_comes_back() {
+fn a_backup_goes_to_an_s3_server_and_comes_back() {
     let exe = std::env::var("ITERUM_S3_SERVER").expect("ITERUM_S3_SERVER names the test server");
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(d.path().join("store/backups")).unwrap();

@@ -589,7 +589,9 @@ pub fn scoop(m: &Machine, own: &[recipes::Recipe]) -> Vec<Item> {
         let current = d.path().join("current");
         // Written by PowerShell, which likes to put a mark in front.
         let read = |f: &str| std::fs::read(current.join(f)).ok().and_then(|b| serde_json::from_slice::<Value>(b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&b)).ok()).unwrap_or_default();
-        let (mut man, ins) = (read("manifest.json"), read("install.json"));
+        // Newer versions of Scoop put their name in front.
+        let either = |f: &str| Some(read(&format!("scoop-{f}"))).filter(|v| !v.is_null()).unwrap_or_else(|| read(f));
+        let (mut man, ins) = (either("manifest.json"), either("install.json"));
         if n == "scoop" || !current.is_dir() {
             continue;
         }

@@ -4,6 +4,12 @@ A Windows app that backs up your PC, helps you through a reset, and puts everyth
 
 **[Download the newest version](https://github.com/jeelnadaa/iterum/releases/latest)** for Windows 11. Take `Iterum-setup.exe`. It keeps itself up to date.
 
+- **Files, apps, settings and developer tools** come back together, to the right place on the new PC.
+- **Private keys** are recognised by what is inside them: SSH, GPG, app signing, certificates and keys of other backups. Iterum says what each one is for, and keeps them in an encrypted vault once you agree.
+- **Is it safe to wipe?** One page says what would be lost if you reset the PC now.
+- **Ransomware:** when something starts encrypting your files, Iterum warns you and holds on to the last good backup.
+- **Your storage:** a USB drive, a second disk, a network folder, S3, or a WebDAV folder such as Nextcloud. All of it is encrypted on your PC first.
+
 Iterum is experimental, and nobody independent has reviewed its security. Keep a second copy of anything that matters. [PROGRESS.md](PROGRESS.md) says what works and how well each part has been tested.
 
 Windows may warn about an unknown publisher, because the installer has no paid certificate. Every release lists its SHA-256 hashes, and `gh attestation verify Iterum-setup.exe --repo jeelnadaa/iterum` checks that a file was built here.

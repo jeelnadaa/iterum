@@ -425,10 +425,10 @@ impl Keybox<'_> {
             for (n, b) in files.iter().filter(|f| !f.0.starts_with("private-keys")) {
                 write(&keys::full(&tmp, n), b, true)?;
             }
-            let path = |p: &Path| p.to_string_lossy().replace('\\', "/");
+            let path = |p: &Path| keys::gpg_path(&gpg, p);
             let run = |home: &Path, a: &[&str]| -> Result<String> {
                 let h = path(home);
-                let r = win::run(&gpg, &[&["--homedir", &h, "--batch", "--yes", "--no-autostart"], a].concat(), Duration::from_secs(60))?;
+                let r = win::run(&gpg, &[&["--homedir", &h, "--batch", "--yes"], a].concat(), Duration::from_secs(60))?;
                 if r.ok() { Ok(r.out.clone()) } else { Err(Error::new(Code::Unknown, format!("GnuPG said: {}", crate::admin::tail(&r.both())))) }
             };
             let (keys, trust) = (tmp.join("all.pgp"), tmp.join("trust.txt"));
@@ -550,6 +550,44 @@ mod tests {
         assert!(b.hold(|k| k.list()).unwrap().iter().all(|x| x.state == "here"));
         let acl = win::own_security(&b.m.profile().join(".ssh/work")).unwrap();
         assert!(acl.starts_with("D:P") && acl.matches("(A;").count() == 3 && !acl.contains(";WD)") && !acl.contains(";BU)"), "{acl}");
+    }
+
+    /// Uses the GPG of this PC, but only on folders of its own.
+    #[test]
+    fn gpg_keys_join_the_ones_that_are_here() {
+        let Some(gpg) = keys::gpg_program() else { return println!("NOT TESTED: there is no GPG here") };
+        let run = |p: &Pc, a: &[&str]| {
+            let r = win::run(&gpg, &[&["--homedir", &keys::gpg_path(&gpg, &p.m.profile().join(".gnupg")), "--batch", "--pinentry-mode", "loopback", "--passphrase", ""], a].concat(), Duration::from_secs(120)).unwrap();
+            assert!(r.ok(), "{a:?} {r:?}");
+            r.out
+        };
+        let make = |p: &Pc, who: &str| {
+            fs::create_dir_all(p.m.profile().join(".gnupg")).unwrap();
+            run(p, &["--quick-generate-key", who, "default", "default", "never"]);
+        };
+        let who = |p: &Pc| run(p, &["--list-secret-keys", "--with-colons"]).lines().filter(|l| l.starts_with("uid:u")).map(|l| l.split(':').nth(9).unwrap().to_string()).collect::<std::collections::BTreeSet<_>>();
+        let a = Pc::new("OLD-PC");
+        make(&a, "Sam <sam@example.com>");
+        let home = a.m.profile().join(".gnupg");
+        let live = Machine { live: true, ..a.m.clone() };
+        assert_eq!(keys::gpg_item(&live, &home).unwrap().name, "GPG key of Sam <sam@example.com>");
+        a.hold(|k| k.keep(&a.find().iter().collect::<Vec<_>>())).unwrap();
+        // Once to a PC without any, once to one with somebody else's.
+        for other in [false, true] {
+            let mut b = Pc::new("NEW-PC");
+            if other {
+                make(&b, "Robin <robin@example.com>");
+            }
+            a.to(&b);
+            b.m.live = true;
+            let id = b.hold(|k| k.list()).unwrap()[0].entry.clone();
+            let r = b.hold(|k| k.put_back(&id, None, How::Ask)).unwrap();
+            assert_eq!(r.state, "here", "{r:?}");
+            let now = who(&b);
+            assert!(now.contains("Sam <sam@example.com>") && now.len() == 1 + usize::from(other), "trusted as before, and nobody lost: {now:?}");
+            fs::write(b.d.path().join("note"), "x").unwrap();
+            run(&b, &["--local-user", "sam@example.com", "--detach-sign", &keys::gpg_path(&gpg, &b.d.path().join("note"))]);
+        }
     }
 
     #[test]

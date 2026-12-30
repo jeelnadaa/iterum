@@ -32,8 +32,11 @@ test('the first run: hand, look, passphrase, key', async () => {
   const go = page.getByRole('button', { name: 'Make the first backup' })
   assert.equal(await go.getAttribute('aria-disabled'), 'true', 'not before the key is safe')
   // The hint that says so must not lie on the box it is about.
-  await page.mouse.move(5, 5); await go.hover(); const tip = page.locator('.tip:popover-open', { hasText: 'Tick the box' }); await tip.waitFor(); await page.waitForTimeout(800); await old.shot('hint')
-  const [t, box] = [await tip.boundingBox(), await page.locator('.panel input[type=checkbox]').boundingBox()]
+  // On a PC in use a hint can close again, for example when another window comes to the front.
+  const tip = page.locator('.tip:popover-open', { hasText: 'Tick the box' }), box = await page.locator('.panel input[type=checkbox]').boundingBox()
+  let t = null
+  for (let n = 0; n < 6 && !t; n++) { await page.mouse.move(5, 5); await go.hover(); await tip.waitFor({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(800); t = await tip.boundingBox({ timeout: 500 }).catch(() => null) }
+  await old.shot('hint'); assert.ok(t, 'the hint shows')
   assert.ok(t.x > box.x + box.width || t.x + t.width < box.x || t.y > box.y + box.height || t.y + t.height < box.y, 'the hint covers the box')
   await page.locator('.panel input[type=checkbox]').check()
   await go.click(); await old.titled('What’s about to happen?'); quiet(old)

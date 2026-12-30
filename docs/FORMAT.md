@@ -6,7 +6,7 @@ Numbers are little-endian unless noted. “Hash” means BLAKE3. `derive(key, pu
 
 ## A place
 
-A place is a folder, or a prefix in S3 storage:
+A place is a folder on a drive, a prefix in S3 storage, or a folder on a WebDAV server:
 
 | Name | What it is |
 | --- | --- |

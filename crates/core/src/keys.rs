@@ -129,7 +129,7 @@ pub fn may_be_key(l: &str, len: u64) -> bool {
         return false;
     }
     let says = |w: &[&str]| w.iter().any(|w| l.contains(w));
-    matches!(ext, "key" | "pem" | "ppk" | "p8" | "pk8" | "snk" | "pvk" | "age" | "minisign" | "asc" | "sec")
+    matches!(ext, "key" | "keyx" | "pem" | "ppk" | "p8" | "pk8" | "snk" | "pvk" | "age" | "minisign" | "asc" | "sec")
         || (matches!(ext, "conf") && len < 16 << 10)
         || (matches!(ext, "" | "txt" | "json" | "gpg") && says(&["key", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "secret", "bitlocker", "service-account", "service_account", "credentials"]))
         || (matches!(ext, "" | "txt") && is_codes(l))
@@ -267,6 +267,9 @@ pub fn recognise(name: &str, b: &[u8]) -> Option<Seen> {
     }
     if t.starts_with("BORG_KEY ") || t.starts_with("BORG_KEYFILE") {
         return Some(Seen { protected: Some(true), ..new(Sort::Encryption, Weight::Never, "Key of a Borg backup", "Without it nobody can open that backup.") });
+    }
+    if t.contains("<KeyFile>") && t.contains("<Data") {
+        return Some(Seen { protected: Some(false), ..new(Sort::Encryption, Weight::Never, "KeePass key file", "Without it your password file stays closed, even with the right password.") });
     }
     if let Some(s) = minisign(t) {
         return Some(s);
@@ -693,12 +696,21 @@ pub fn gpg_files(d: &Path) -> Vec<String> {
 pub fn gpg_program() -> Option<PathBuf> {
     win::find_program("gpg.exe".as_ref()).or_else(|| [r"C:\Program Files\GnuPG\bin\gpg.exe", r"C:\Program Files (x86)\GnuPG\bin\gpg.exe", r"C:\Program Files\Git\usr\bin\gpg.exe"].iter().map(PathBuf::from).find(|p| p.is_file()))
 }
-fn gpg_item(m: &Machine, d: &Path) -> Option<Item> {
+/// How this GPG wants a folder written. The one that comes with Git takes `C:/` for a name in the current folder.
+pub fn gpg_path(gpg: &Path, p: &Path) -> String {
+    let s = p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
+    let unix = gpg.to_string_lossy().to_lowercase().contains(r"\usr\bin\");
+    match s.split_once(":/") {
+        Some((d, rest)) if unix && d.len() == 1 => format!("/{}/{rest}", d.to_lowercase()),
+        _ => s,
+    }
+}
+pub(crate) fn gpg_item(m: &Machine, d: &Path) -> Option<Item> {
     let files = gpg_files(d);
     let mut k = Key { sort: Sort::Gpg, weight: Weight::Never, what: "GPG keys".into(), loss: LOSS_GPG.into(), root: d.into(), files, ..Default::default() };
     let mut name = "GPG keys".to_string();
     if m.live
-        && let Some(r) = gpg_program().and_then(|g| win::run(g, &["--homedir", &d.to_string_lossy().replace('\\', "/"), "--batch", "--no-autostart", "--list-secret-keys", "--with-colons"], Duration::from_secs(15)).ok())
+        && let Some(r) = gpg_program().and_then(|g| win::run(&g, &["--homedir", &gpg_path(&g, d), "--batch", "--list-secret-keys", "--with-colons"], Duration::from_secs(30)).ok())
     {
         let field = |l: &str, n: usize| l.split(':').nth(n).unwrap_or("").to_string();
         let who: Vec<String> = r.out.lines().filter(|l| l.starts_with("uid:")).map(|l| field(l, 9)).collect();
@@ -730,6 +742,12 @@ fn tokens(m: &Machine) -> Vec<Item> {
             continue;
         }
         let k = Key { sort: Sort::Token, weight: Weight::Easy, what: "Sign-in of a tool".into(), loss: LOSS_TOKEN.into(), root: at.parent().unwrap_or(&at).into(), files: vec![name_of(&at)], protected: Some(false), ..Default::default() };
+        // An encrypted remote has its password only here. That is more than a sign-in.
+        if who == "rclone" && text(&b).lines().any(|l| l.split_once('=').is_some_and(|(a, v)| a.trim() == "type" && v.trim() == "crypt")) {
+            let k = Key { sort: Sort::Encryption, weight: Weight::Never, what: "Passwords of an encrypted rclone storage".into(), loss: LOSS_OPEN.into(), ..k };
+            out.push(item(m, "rclone settings".into(), k, b.len() as u64, t));
+            continue;
+        }
         out.push(item(m, format!("Sign-in for {who}"), k, b.len() as u64, t));
     }
     out
@@ -901,6 +919,13 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn each_gpg_gets_its_folders_its_way() {
+        let p = Path::new(r"C:\Users\sam\.gnupg");
+        assert_eq!(gpg_path(Path::new(r"C:\Program Files\Git\usr\bin\gpg.exe"), p), "/c/Users/sam/.gnupg");
+        assert_eq!(gpg_path(Path::new(r"C:\Program Files\GnuPG\bin\gpg.exe"), p), "C:/Users/sam/.gnupg");
+    }
+
+    #[test]
     fn a_key_is_known_by_what_is_in_it() {
         let w = ["PRIVATE", "KEY"].join(" ");
         let see = |n: &str, b: &[u8]| recognise(n, b).map(|s| (s.sort, s.weight, s.protected));
@@ -915,6 +940,8 @@ pub(crate) mod tests {
         assert_eq!(see("server.key", format!("-----BEGIN ENCRYPTED {w}-----\nx").as_bytes()), Some((Sort::Certificate, Weight::Hard, Some(true))));
         assert_eq!(see("AuthKey_1.p8", format!("-----BEGIN {w}-----\nx").as_bytes()).unwrap().0, Sort::Signing);
         assert_eq!(see("keys.txt", b"# public key: age1xyz\nAGE-SECRET-KEY-1MADEUP").unwrap(), (Sort::Encryption, Weight::Never, Some(false)));
+        let keepass = "<?xml version=\"1.0\"?><KeyFile><Meta><Version>2.0</Version></Meta><Key><Data Hash=\"00000000\">made up</Data></Key></KeyFile>";
+        assert_eq!(see("passwords.keyx", keepass.as_bytes()).unwrap(), (Sort::Encryption, Weight::Never, Some(false)));
         assert_eq!(see("release.jks", &[0xfe, 0xed, 0xfe, 0xed, 0, 0]).unwrap(), (Sort::Signing, Weight::Never, Some(true)));
         assert_eq!(see("debug.keystore", &[0xfe, 0xed, 0xfe, 0xed, 0, 0]).unwrap().1, Weight::Easy);
         assert_eq!(see("cert.pfx", &[0x30, 0x82, 1]).unwrap().0, Sort::Certificate);

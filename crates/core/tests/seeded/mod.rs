@@ -201,6 +201,9 @@ impl Pc {
         put(home.join("scoop/apps/bat/current/manifest.json"), r#"{"version":"0.26.1","homepage":"https://github.com/sharkdp/bat"}"#);
         put(home.join("scoop/apps/bat/current/install.json"), r#"{"bucket":"main","architecture":"64bit"}"#);
         put(home.join("scoop/apps/scoop/current/manifest.json"), "{}");
+        // As newer versions of Scoop write it, and as PowerShell likes to.
+        put(home.join("scoop/apps/fd/current/scoop-manifest.json"), "\u{feff}{\"version\":\"10.3.0\"}");
+        put(home.join("scoop/apps/fd/current/scoop-install.json"), r#"{"bucket":"extras","architecture":"64bit"}"#);
         let wsl = pc.key(r"User\Software\Microsoft\Windows\CurrentVersion\Lxss\{1}");
         wsl.set_value("DistributionName", &"Ubuntu").unwrap();
         wsl.set_value("BasePath", &local.join("wsl/ubuntu").to_str().unwrap()).unwrap();

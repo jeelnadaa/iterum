@@ -38,7 +38,13 @@ jobs:
         run: |
           cargo install s3s-fs --version 0.17.0 --features binary --locked
           $env:ITERUM_S3_SERVER = "$HOME\.cargo\bin\s3s-fs.exe"
-          cargo test -p iterum-core --locked --test s3 -- --ignored
+          cargo test -p iterum-core --locked --test s3 -- --ignored s3_server
+      - name: An online folder, against a real WebDAV server
+        shell: pwsh
+        run: |
+          cargo install dufs --version 0.49.0 --locked
+          $env:ITERUM_DAV_SERVER = "$HOME\.cargo\bin\dufs.exe"
+          cargo test -p iterum-core --locked --test s3 -- --ignored online_folder
 
   window:
     name: The window
@@ -67,24 +73,103 @@ jobs:
     name: Tests on real Windows
     runs-on: windows-2025
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [keys_open, real_apps, chocolatey_and_scoop an_old_drive only_online the_helper a_driver]
     env: { ITERUM_THROWAWAY_PC: 'yes', ITERUM_USE_HELPER: '1' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: real }
       - name: What this PC has
+        if: matrix.tests == 'real_apps'
         shell: pwsh
         run: |
           winget --version
-          wsl --set-default-version 1
-          wsl --status
+          wsl --version
           $u = 'https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-minirootfs-3.23.0-x86_64.tar.gz'
           curl.exe -fsSL $u -o "$env:RUNNER_TEMP\linux.tar.gz"
           $want = (curl.exe -fsSL "$u.sha256").Split(' ')[0]
           if ((Get-FileHash "$env:RUNNER_TEMP\linux.tar.gz").Hash -ne $want) { throw 'the Linux is not the published one' }
           "ITERUM_LINUX_ROOT=$env:RUNNER_TEMP\linux.tar.gz" >> $env:GITHUB_ENV
       - run: cargo build -p iterum-helper --locked
-      - run: cargo test -p iterum-core --locked --test windows -- --ignored --test-threads=1 --nocapture
+      - run: cargo test -p iterum-core --locked --test windows -- --ignored --test-threads=1 --nocapture ${{ matrix.tests }}
+
+  arm:
+    name: A restore point on Windows 11
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    env: { ITERUM_THROWAWAY_PC: 'yes', ITERUM_USE_HELPER: '1' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: Enable-ComputerRestore -Drive 'C:\'
+        shell: powershell
+      - run: cargo build -p iterum-helper --locked
+      - run: cargo test -p iterum-core --locked --test windows -- --ignored --test-threads=1 --nocapture the_helper
+
+  docker:
+    name: A Docker volume
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env: { ITERUM_THROWAWAY_PC: 'yes', ITERUM_USE_HELPER: '1' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: real }
+      - name: Docker in a Linux of WSL 2
+        shell: pwsh
+        run: |
+          $u = 'https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-minirootfs-3.23.0-x86_64.tar.gz'
+          curl.exe -fsSL $u -o "$env:RUNNER_TEMP\linux.tar.gz"
+          $want = (curl.exe -fsSL "$u.sha256").Split(' ')[0]
+          if ((Get-FileHash "$env:RUNNER_TEMP\linux.tar.gz").Hash -ne $want) { throw 'the Linux is not the published one' }
+          wsl --import dock "$env:RUNNER_TEMP\dock" "$env:RUNNER_TEMP\linux.tar.gz" --version 2
+          wsl -d dock -- sh -c 'apk add --no-cache docker >/dev/null'
+          [Environment]::SetEnvironmentVariable('DOCKER_HOST', 'tcp://127.0.0.1:2375', 'User')
+      - run: cargo build -p iterum-helper --locked
+      - shell: pwsh
+        env: { DOCKER_HOST: 'tcp://127.0.0.1:2375' }
+        run: |
+          # Only this machine can reach it, and it is gone in a few minutes.
+          Start-Process wsl -ArgumentList '-d','dock','--','dockerd','-H','tcp://127.0.0.1:2375','--tls=false' -RedirectStandardError "$env:RUNNER_TEMP\dockerd.log" -WindowStyle Hidden
+          foreach ($n in 1..60) { docker version *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 1 }
+          docker version
+          if ($LASTEXITCODE) { Get-Content "$env:RUNNER_TEMP\dockerd.log" -Tail 30; exit 1 }
+          cargo test -p iterum-core --locked --test windows -- --ignored --test-threads=1 --nocapture a_docker_volume
+
+  locked:
+    name: Storage that refuses to delete
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: real }
+      - name: A MinIO server whose bucket keeps everything for a day
+        shell: pwsh
+        env: { MINIO_ROOT_USER: test-user, MINIO_ROOT_PASSWORD: test-secret }
+        run: |
+          go install github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c
+          go install github.com/minio/mc@v0.0.0-20250313080218-cf909e1063a9
+          $bin = "$(go env GOPATH)\bin"
+          Start-Process "$bin\minio.exe" -ArgumentList 'server', "$env:RUNNER_TEMP\minio", '--address', '127.0.0.1:9000' -WindowStyle Hidden
+          foreach ($n in 1..30) { & "$bin\mc.exe" alias set t http://127.0.0.1:9000 test-user test-secret *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 1 }
+          & "$bin\mc.exe" mb --with-lock t/locked
+          & "$bin\mc.exe" retention set --default COMPLIANCE 1d t/locked
+          if ($LASTEXITCODE) { exit 1 }
+          $env:ITERUM_LOCKED_S3 = 'http://127.0.0.1:9000|locked|test-user|test-secret'
+          cargo test -p iterum-core --locked --test s3 -- --ignored --nocapture storage_that_never_forgets
+          if ($LASTEXITCODE) { exit 1 }
+          # Not even the owner of the key can destroy it.
+          & "$bin\mc.exe" rm --recursive --force --versions --bypass t/locked/pc
+          if ($LASTEXITCODE -eq 0) { throw 'the storage let go of a backup' }
+          exit 0
 
   linux:
     name: The format and the recovery tool on Linux

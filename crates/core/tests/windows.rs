@@ -246,6 +246,11 @@ fn ps(script: &str) -> String {
     r.out.trim().to_string()
 }
 const PASS: &str = "correct horse battery";
+/// Offline, and without GitHub's own tools, which are a million files that nobody looks for here.
+fn settle(app: &App) {
+    let big = [r"C:\hostedtoolcache", r"C:\Android", r"C:\Miniconda", r"C:\msys64", r"C:\mingw64", r"C:\mingw32", r"C:\vcpkg", r"C:\Strawberry", r"C:\Program Files (x86)", r"C:\rtools45", r"C:\Julia", r"C:\ghcup", r"C:\tools", r"D:\a"];
+    app.ask("settings_change", json!({ "with": { "looking": { "online": false, "private": big } } }));
+}
 
 #[test]
 #[ignore = "changes this PC"]
@@ -285,7 +290,7 @@ fn keys_open_what_they_opened_before() {
     let gpg_was = if gpg.is_some() { prints() } else { vec![] };
 
     let app = App(Engine::open(&d.path().join("data"), Arc::new(h), Box::new(|_, _| {})).unwrap());
-    app.ask("settings_change", json!({ "with": { "looking": { "online": false } } }));
+    settle(&app);
     app.ask("vault_create", json!({ "password": PASS }));
     app.job("scan", json!({}));
     let keys = || app.ask("keys", json!({}))["here"].as_array().unwrap().clone();
@@ -375,7 +380,7 @@ fn an_old_drive_with_real_records_is_read() {
     }
 
     let app = App(Engine::open(&d.path().join("data"), Arc::new(h), Box::new(|_, _| {})).unwrap());
-    app.ask("settings_change", json!({ "with": { "looking": { "online": false } } }));
+    settle(&app);
     let found = app.ask("rescue_find", json!({}));
     println!("{found:#}");
     let old = found["found"].as_array().unwrap().iter().find(|o| o["root"].as_str().unwrap().starts_with("R:")).expect("the old drive is seen").clone();
@@ -501,12 +506,10 @@ fn chocolatey_and_scoop_bring_their_apps_back() {
     assert!(hexyl.is_dir() && hyperfine.is_file());
 
     let app = App(Engine::open(&d.path().join("data"), Arc::new(h), Box::new(|_, _| {})).unwrap());
-    app.ask("settings_change", json!({ "with": { "looking": { "online": false } } }));
+    settle(&app);
     let place = app.ask("place_new", json!({ "at": { "kind": "folder", "path": d.path().join("usb") }, "passphrase": PASS, "remember": true }))["place"]["id"].clone();
     app.job("scan", json!({}));
     let all = app.found();
-    ps("Get-ChildItem $HOME\\scoop\\apps\\hyperfine\\current | Format-Table Name,Length; Get-Content $HOME\\scoop\\apps\\hyperfine\\current\\install.json");
-    println!("profile {:?}, {:#?}", m.profile(), all.iter().filter(|i| i["id"].as_str().unwrap().contains("hyperfine")).collect::<Vec<_>>());
     let ours: Vec<Value> = ["hexyl", "hyperfine", "chocolatey", "scoop"].iter().map(|n| all.iter().find(|i| i["name"].as_str().unwrap().to_lowercase() == *n && i["kind"] == "app").unwrap_or_else(|| panic!("{n} was not found")).clone()).collect();
     println!("{ours:#?}");
     assert!(ours[0]["source"]["kind"] == "choco" && ours[1]["source"]["kind"] == "scoop");

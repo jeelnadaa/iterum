@@ -304,7 +304,12 @@ fn exported(role: &str, i: &Item, at: &Path) -> Part {
 }
 fn export_volume(h: &dyn Hands, i: &mut Item, stage: &Path) -> Result<()> {
     let to = stage.join(format!("volume-{}", slug(i.fact("volume"))));
-    volume_out(h, i.fact("volume"), &to)?;
+    let v = i.fact("volume").to_string();
+    let busy = Docker(h).run(&["ps", "--filter", &format!("volume={v}"), "--format", "{{.Names}}"], 60).map(|r| r.out.split_whitespace().collect::<Vec<_>>().join(", ")).unwrap_or_default();
+    volume_out(h, &v, &to)?;
+    if !busy.is_empty() {
+        i.limits.push(Limit { code: Some(Code::FileInUse), text: format!("{busy} was running and may have been writing to it. For a database, stop the container first and back up again.") });
+    }
     i.parts = vec![exported("volume", i, &to)];
     Ok(())
 }

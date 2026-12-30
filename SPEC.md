@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Product | Iterum: Windows environment backup and reconstruction |
-| Version | 2.7 |
+| Version | 2.8 |
 | Date | 2026-12-24 |
 | Status | Being built. [PROGRESS.md](PROGRESS.md) says what exists and how well it was tested |
 | Project type | Free, public showcase project. Nothing is sold and there is no commercial launch |
@@ -382,7 +382,7 @@ These are checked by default because they are commonly missed.
 | Local databases | Detect servers and use their own export tools instead of copying live files |
 | Virtual machines, WSL and Docker volumes | List with size and last use |
 | Password manager files | Detect local vault files such as `.kdbx` |
-| SSH, GPG and code-signing keys | List names only and offer the vault |
+| Private keys of every kind | Recognise them by content, say what each one is for and how bad losing it would be, and offer the vault. See [6.8](#68-other-credentials) |
 | `.env` and other files ignored by Git | List per project |
 | Creative tools | Presets, plug-ins, brushes, OBS scenes, catalogues and linked media on other drives |
 | Custom fonts, sounds and wallpapers | Include in Windows settings |
@@ -708,13 +708,37 @@ Browser data must be written only while the target browser is closed. Iterum ask
 
 | Item | Treatment |
 |---|---|
-| SSH and GPG keys | Vault, opt-in. File permissions are repaired on restore. |
+| Private keys | Vault, opt-in, as described below. |
 | Git credentials and CLI tokens | Not copied by default. Sign in again. Where a tool has a portable file, opt-in vault capture. |
 | Windows Credential Manager | Names are listed as a reminder. No bulk extraction. |
 | Wi-Fi profiles | Opt-in export through Windows. Passwords go to the vault. |
 | Certificates | Exported only when Windows marks the private key exportable. Otherwise level 4. |
 | Software licences | The user can save a key or attach a file in the vault. Reminders to deactivate or sign out before wiping. |
 | Authenticator apps | Reminder to move or back them up. Recovery codes can be saved in the vault. |
+
+#### Private keys
+
+Some keys can never be made again. If an app's update key is gone, installed copies can't be updated any more. If the key of a backup program is gone, the backup can't be opened. Iterum treats these as what a reset would really destroy.
+
+**Finding.** During a scan, small files that could be keys are opened and recognised by their content, not by their name:
+
+| Kind | Examples |
+|---|---|
+| Signing | Tauri, minisign, signify, Android keystores, code-signing certificates |
+| Encryption and backups | age, KeePass key files, Borg keys, encrypted rclone storage, saved BitLocker recovery keys |
+| SSH and GPG | Keys, settings, known servers and the trust between people |
+| Certificates | Files, and those Windows keeps for the account, including the one that opens files encrypted by Windows |
+| Others | VPN profiles, recovery codes, wallets, sign-ins of developer tools |
+
+**What is noted.** What the key is for (which server, project or program names it), its fingerprint, whether it has a password, copies of it elsewhere, and what losing it would mean. Never any part of the key itself.
+
+**Three weights.** *Can't be made again*, *hard to replace*, and *easy to replace*. The first two block "ready to wipe" until they are safe. The last, such as the sign-in of a command-line tool, is only mentioned.
+
+**Saving.** Nothing goes into the vault without the user's yes. What belongs together, such as a key, its public half and its password file, stays together. A key is called safe only when the vault that holds it is in a checked backup.
+
+**Restoring.** Each key goes back to its old folder below the new account, readable only for its owner, so OpenSSH accepts it. A different key with the same name is never overwritten without asking: the user leaves it, replaces it (the old one goes to the quarantine) or keeps both. Lists of known servers are joined. GPG keys join an existing key ring. Certificates go back into Windows.
+
+**What can't move** is said early: keys in a security chip, on a card, or marked as not exportable need a second way in before the reset. Iterum does not read BitLocker recovery keys out of Windows.
 
 ### 6.9 Notes and personal vault
 
@@ -1423,6 +1447,7 @@ The complete list is in [Appendix A](#appendix-a-reason-codes).
 A restore point is an optional last resort, not the undo engine.
 
 - System Protection may be switched off.
+- Windows makes at most one within 24 hours and says nothing when it skips one. Iterum checks its list and reports what is really there.
 - Restore points can expire; Microsoft documents a 60-day limit on Windows 11 24H2.
 - Classic System Restore leaves personal files alone but can affect other software installed since.
 - The newer Windows point-in-time restore **includes user files**, so using it can remove recent work.
@@ -1522,7 +1547,7 @@ These are the first dedicated adapters. The wider catalogue in [4.7](#47-develop
 | Visual Studio, MSVC | Export and import the workload configuration | Large download, administrator rights, sign-in and licence |
 | MinGW, MSYS2 | Restore package lists; portable folders by explicit choice | Several distributions exist and must be identified |
 | CMake | Install version; per-project presets travel with projects | Build folders are regenerated |
-| Docker Desktop | Settings, plus selected volumes and images through Docker's own export | Running containers must be stopped. Licence terms apply |
+| Docker Desktop | Settings, plus selected volumes, packed inside Linux so that owners and permissions survive | A running container is named, because it may have been writing. Licence terms apply |
 | WSL | Export and import each distribution using WSL tools | Large. Needs virtualisation. Old Windows paths may need fixing |
 | Android SDK, NDK | Package list, AVD definitions, selected keystores to the vault | SDK licences must be accepted by the user |
 | VS Code | Settings, keybindings, snippets, profiles, extension list | Some extensions need sign-in |
@@ -1616,12 +1641,13 @@ When a backup contains app settings, a separate prompt appears, independent of t
 | NAS or network share (SMB) | Resume after disconnects. Credentials stay in the vault |
 | `.iterum` archive | Single-file or split export |
 | S3-compatible storage | First online option |
+| WebDAV | Nextcloud, ownCloud, home servers. Encrypted connections only, except in the home network |
 | Other providers | Through the same storage interface |
 
 - The same encrypted format is used everywhere. Providers never receive keys.
 - Uploads are resumable, verified, rate-limited and can avoid metered connections.
 - One writer at a time is enforced safely, with recovery from abandoned locks.
-- **Ransomware protection:** support object lock or append-only storage where available, warn about unusual mass changes, and never let a scheduled backup delete older snapshots immediately.
+- **Ransomware protection:** support object lock or append-only storage where available. Compare each backup with the one before: photos and documents that no longer start like photos and documents, many files with the same new ending, or the same new letter in many folders raise an alarm. Then the last good backup is kept for good and nothing is cleaned up until the user decides. Never let a scheduled backup delete older snapshots immediately.
 - Iterum recommends two copies on different devices, with one kept offline or elsewhere.
 
 **Scheduling:** time, drive connected, idle, on mains power. Automatic runs use a key protected by Windows for that user. If the user has not enabled this, Iterum asks for the passphrase. A missed or failed schedule is shown clearly.
