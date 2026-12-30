@@ -31,7 +31,7 @@ cargo build -p iterum-core --example made_up
 npm run test -w iterum
 ```
 
-`ITERUM_SHOTS=<folder>` keeps pictures. `ITERUM_EXE` tests another build. `ITERUM_SLOW=6` slows the page down, as on GitHub's machines.
+`ITERUM_SHOTS=<folder>` keeps pictures. Before a release, run it against the build that is published as well: `npm run tauri -w iterum -- build --no-bundle`, then `ITERUM_EXE=target\release\iterum.exe`. `ITERUM_EXE` tests another build. `ITERUM_SLOW=6` slows the page down, as on GitHub's machines.
 
 ## Online storage
 

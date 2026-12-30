@@ -85,7 +85,9 @@ class App {
 }
 
 /** What can be wrong with any page, whatever is on it. */
-export const look = (page) => page.evaluate(() => {
+export const look = (page) => page.evaluate(async () => {
+  // Colours that are still fading say nothing. What moves for ever, or with the scrollbar, is not waited for.
+  for (const end = performance.now() + 3000; performance.now() < end && document.getAnimations().some((a) => a.playState === 'running' && a.timeline instanceof DocumentTimeline && a.effect?.getComputedTiming().endTime !== Infinity);) await new Promise((r) => setTimeout(r, 50))
   // Every colour of the design has a value in the built program too.
   const out = ['--ok', '--warn', '--bad', '--wait'].flatMap((v) => { const e = document.body.appendChild(document.createElement('i')); e.style.cssText = `color:red;background:var(${v})`; const c = getComputedStyle(e).backgroundColor; e.remove(); return c === 'rgba(0, 0, 0, 0)' ? [`${v} has no colour`] : [] }), cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), seen = (e) => e.checkVisibility({ opacityProperty: true })
   const rgb = (c) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); const d = cv.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255] }

@@ -128,7 +128,8 @@ fn main() {
             let e = engine.clone();
             std::thread::Builder::new().name("iterum-minute".into()).spawn(move || {
                 loop {
-                    std::thread::sleep(Duration::from_secs(if cfg!(debug_assertions) { 10 } else { 60 }));
+                    // Tests on a made-up PC must not take minutes, and the published program is tested the same way.
+                    std::thread::sleep(Duration::from_secs(if made_up || cfg!(debug_assertions) { 10 } else { 60 }));
                     if let Err(x) = e.tick() {
                         e.db().note("schedule", &x.to_string(), false);
                     }

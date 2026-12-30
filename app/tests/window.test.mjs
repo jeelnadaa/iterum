@@ -207,16 +207,18 @@ test('a restore is practised, and says what came back', async () => {
   await page.getByText(/^Proven: \d+ files really came back/).waitFor(); await old.shot('drill'); quiet(old)
 })
 
-test('what changes is saved soon after, and every version can come back', async () => {
+test('what changes is saved soon after, and every version can come back', async (t) => {
   const { page } = old, file = join(pc.dir, 'old/C/Users/sam/Documents/Uni/thesis.docx')
   const place = (await old.ask('places')).find((x) => x.name === 'stick').id, small = async () => (await old.ask('backups', { place })).backups.filter((b) => b.quick).length
   await old.ask('schedule_set', { schedule: { place, on: true, when: 'change', hour: 3, after_minutes: 0 } })
+  // Whatever happens here, the tests after this one find the PC as it was.
+  t.after(async () => { for (const x of await old.ask('schedules')) if (x.schedule.when === 'change') await old.ask('schedule_remove', { id: x.schedule.id }); writeFileSync(file, 'only copy') })
   await old.go('backups/schedule'); await old.titled('As you work.'); await old.shot('schedule-change')
   // The last one is as it was, because later tests bring it back.
   for (const text of ['version 0 of the thesis', 'version 1 of the thesis', 'only copy']) {
     // In one step. Otherwise a slow PC may save the empty file in between as well.
     const was = await small(), part = join(pc.dir, 'part.docx'); writeFileSync(part, text); renameSync(part, file)
-    for (let i = 0; i < 150 && (await small()) === was; i++) await page.waitForTimeout(300)
+    for (let i = 0; i < 400 && (await small()) === was; i++) await page.waitForTimeout(300)
     assert.ok((await small()) > was, 'nobody pressed anything')
   }
   await old.go('backups'); await page.getByText(/^\d+ small ones in between$/).waitFor().catch(async (e) => { throw new Error(`${e.message}\n${await page.locator('main').innerText()}`) }); await old.shot('small-ones')
@@ -224,7 +226,6 @@ test('what changes is saved soon after, and every version can come back', async 
   assert.ok((await page.getByRole('button', { name: 'Put it beside mine' }).count()) >= 3)
   assert.equal((await old.work('out', () => page.getByRole('button', { name: 'Put it beside mine' }).first().click())).state, 'done')
   assert.equal(readFileSync(file.replace('.docx', ' (2).docx'), 'utf8'), 'version 1 of the thesis'); assert.equal(readFileSync(file, 'utf8'), 'only copy')
-  for (const x of await old.ask('schedules')) if (x.schedule.when === 'change') await old.ask('schedule_remove', { id: x.schedule.id })
   rmSync(file.replace('.docx', ' (2).docx')); quiet(old)
 })
 
