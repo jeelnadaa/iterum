@@ -504,8 +504,10 @@ pub fn find(m: &Machine, f: &Found, projects: &[PathBuf]) -> (Vec<Item>, Vec<Lim
             continue;
         }
         let Some(r) = raw(p) else { continue };
+        // What lies above the profile or the drive says nothing about the file.
+        let below = p.strip_prefix(m.profile()).ok().or_else(|| m.volumes.iter().find_map(|v| p.strip_prefix(&v.mount).ok())).unwrap_or(p);
         // Apps and their extensions bring certificates of their own, and those come back with the app.
-        let apps = ["roaming_app_data", "local_app_data", "local_low"].iter().any(|d| m.folder(d).is_some_and(|w| starts_with(p, w))) || p.components().any(|c| { let c = c.as_os_str().to_string_lossy(); c.len() > 2 && c.starts_with('.') && c != ".ssh" });
+        let apps = ["roaming_app_data", "local_app_data", "local_low"].iter().any(|d| m.folder(d).is_some_and(|w| starts_with(p, w))) || below.components().any(|c| { let c = c.as_os_str().to_string_lossy(); c.len() > 2 && c.starts_with('.') && c != ".ssh" });
         if apps && !matches!(r.seen.sort, Sort::Ssh | Sort::Signing | Sort::Encryption | Sort::Wallet) {
             continue;
         }

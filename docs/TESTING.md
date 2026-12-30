@@ -41,7 +41,7 @@ cargo test -p iterum-core --test s3 -- --ignored s3_server
 
 cargo install dufs --locked
 $env:ITERUM_DAV_SERVER = "$HOME\.cargo\bin\dufs.exe"
-cargo test -p iterum-core --test s3 -- --ignored online_folder
+cargo test -p iterum-core --test s3 --test engine -- --ignored online_folder
 ```
 
 The test with an object lock needs a MinIO server, see `check.yml`.

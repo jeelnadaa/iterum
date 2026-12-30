@@ -179,6 +179,8 @@ export function placeMark(p: Place): [Mark, string, string] {
 }
 /** Reached over the internet, with a name and a secret. */
 export const online = (p: { at: Place['at'] }) => p.at.kind === 's3' || p.at.kind === 'dav'
+/** Where it is, in words that say something for every kind. */
+export const placeAt = (p: Place) => p.path || (p.at.kind === 's3' ? `${p.at.bucket}${p.at.prefix && `/${p.at.prefix}`} at ${p.at.endpoint.replace(/^https?:\/\//, '') || 'Amazon S3'}` : p.at.kind === 'dav' ? p.at.url.replace(/^https?:\/\//, '') : p.at.path)
 export const placeIcon = (p: Place): IconName => (online(p) ? 'cloud' : p.at.kind === 'file' ? 'file' : p.drive?.kind === 'removable' ? 'usb' : p.drive?.kind === 'network' ? 'globe' : 'disk')
 
 export const copy = (text: string, said = 'Copied.') => void navigator.clipboard.writeText(text).then(() => toast(said), complain)

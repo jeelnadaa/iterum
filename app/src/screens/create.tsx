@@ -5,7 +5,7 @@ import { sound } from '@/bed/sound'
 import { Btn, Check, Num, Page, Pick, Plate, Seg, Status } from '@/ui/kit'
 import { Icon, type IconName } from '@/ui/icons'
 import { ask, pickFolder } from '../api'
-import { Elapsed, Good, JobButtons, Learn, Oops, Progress, RowOf, Term, Wait, live, part, placeIcon, placeMark, useJob, useLeft, usePlaces } from '../parts'
+import { Elapsed, Good, JobButtons, Learn, Oops, Progress, RowOf, Term, Wait, live, part, placeAt, placeIcon, placeMark, useJob, useLeft, usePlaces } from '../parts'
 import { act, change, confirm, doing, get, go, link, opened, to, use, useDrop, useSettings } from '../store'
 import type { Item, Job, Place } from '../types'
 import { ago, base, kindIcon, lasted, list, many, num, size } from '../words'
@@ -182,7 +182,7 @@ function Start() {
       foot={<><Back to="limits" /><span className="gap" /><Btn kind="main" icon="backups" off={!p ? 'Add a place for backups first' : !p.connected ? `Connect ${p.name} first` : p.erased ? `${p.name} gets erased. Choose another place` : false} onClick={() => void start()}>Start the backup</Btn></>}>
       {!places.v ? <Wait /> : <div className="rows">{l.map((x) => { const m = placeMark(x); return (
         <label className="row pickable" key={x.id}><input type="radio" name="place" checked={p?.id === x.id} onChange={() => { sound.press(); setId(x.id) }} aria-label={x.name} /><span className="tile"><Icon n={placeIcon(x)} /></span>
-          <span><b>{x.name}</b><small>{x.path}{x.free != null && `, ${size(x.free)} free`}{x.last_backup ? `, last used ${ago(x.last_backup)}` : ''}</small>{x.erased && <span className="warnline s-bad"><Icon n="cross" size={11} />You said this drive gets erased.</span>}{x.warnings.slice(0, 1).map((w) => <span className="warnline" key={w}><Icon n="bang" size={11} />{w}</span>)}</span><Status k={m[0]} tip={m[2]}>{m[1]}</Status></label>) })}
+          <span><b>{x.name}</b><small>{placeAt(x)}{x.free != null && `, ${size(x.free)} free`}{x.last_backup ? `, last used ${ago(x.last_backup)}` : ''}</small>{x.erased && <span className="warnline s-bad"><Icon n="cross" size={11} />You said this drive gets erased.</span>}{x.warnings.slice(0, 1).map((w) => <span className="warnline" key={w}><Icon n="bang" size={11} />{w}</span>)}</span><Status k={m[0]} tip={m[2]}>{m[1]}</Status></label>) })}
         <RowOf icon="plus" title={l.length ? 'Another place' : 'Add a place'} sub="A USB drive, a folder, the network or online storage" onClick={() => setAdd(true)} /></div>}
       <div className="field"><label htmlFor="bname">Give it a name, if you like</label><input id="bname" value={name} onChange={(e) => setName(e.target.value)} placeholder={said.why === 'reset' && said.wizard ? 'Before the reset' : 'Before the new graphics card'} /></div>
       <div className="line"><b>Afterwards</b><Seg label="Check afterwards" value={check} set={setCheck} options={[['new', 'Read back what is new'], ['full', 'Read back everything'], ['none', 'Don’t check']]} />{check === 'none' && <Status k="warn">Without reading it back, nobody knows if it works.</Status>}</div>

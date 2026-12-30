@@ -44,7 +44,7 @@ jobs:
         run: |
           cargo install dufs --version 0.49.0 --locked
           $env:ITERUM_DAV_SERVER = "$HOME\.cargo\bin\dufs.exe"
-          cargo test -p iterum-core --locked --test s3 -- --ignored online_folder
+          cargo test -p iterum-core --locked --test s3 --test engine -- --ignored online_folder
 
   window:
     name: The window

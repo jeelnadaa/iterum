@@ -689,3 +689,49 @@ fn files_that_get_encrypted_raise_an_alarm_and_nothing_is_cleaned_up() {
     assert!(app.ask("alarm", json!({})).is_null() && pinned(&app).is_empty());
     app.job("cleanup", json!({ "place": place }));
 }
+
+/// `ITERUM_DAV_SERVER` is the path to `dufs`, a file server that speaks WebDAV.
+#[test]
+#[ignore = "needs a WebDAV server"]
+fn an_online_folder_is_a_place_like_any_other() {
+    struct Server(std::process::Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let s = setup();
+    let store = s.dir.path().join("cloud");
+    fs::create_dir_all(&store).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let exe = std::env::var("ITERUM_DAV_SERVER").expect("ITERUM_DAV_SERVER names the test server");
+    let _server = Server(std::process::Command::new(exe).args(["--bind", "127.0.0.1", "--port", &port.to_string(), "--allow-all", "--auth", "sam:word@/:rw"]).arg(&store).stdout(std::process::Stdio::null()).spawn().unwrap());
+    let start = std::time::Instant::now();
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(start.elapsed().as_secs() < 20, "the server did not start");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let at = json!({ "kind": "dav", "url": format!("http://127.0.0.1:{port}/pc"), "user": "sam" });
+
+    let (app, ..) = first_day(&s);
+    assert_eq!(app.no("place_look", json!({ "at": at, "secret": "wrong" })).code, Code::AuthRequired);
+    assert_eq!(app.ask("place_look", json!({ "at": at, "secret": "word" }))["exists"], false);
+    let p = app.ask("place_new", json!({ "at": at, "name": "Cloud", "passphrase": PASS, "secret": "word", "remember": true }))["place"].clone();
+    assert!(p["connected"] == true && p["needs_secret"] == false && !p.to_string().contains("word\""), "{p:#}");
+    let b = app.job("backup", json!({ "place": p["id"] }));
+    assert_eq!([&b["good"], &b["checked"], &b["problem_count"]], [&json!(true), &json!(true), &json!(0)], "{b:#}");
+    app.e.close();
+    // Opened again later, and from another PC.
+    let app = App::on(&s.old.m, &s.old.root, &s.old.m.local().join("Iterum"));
+    assert_eq!(list(&app.ask("look_search", json!({ "place": p["id"], "text": "thesis" }))).len(), 1);
+    app.e.close();
+    let new = App::on(&s.new.m, &s.new.root, &s.data);
+    assert_eq!(new.ask("place_look", json!({ "at": at, "secret": "word" }))["exists"], true);
+    let p = new.ask("place_open", json!({ "at": at, "secret": "word", "passphrase": PASS }))["place"].clone();
+    new.job("restore_look", json!({ "place": p["id"] }));
+    let plan = new.planned();
+    new.job("restore_start", json!({ "hash": plan["hash"] }));
+    assert_eq!(read(s.new.home().join("Documents/Uni/thesis.docx")), "only copy");
+    new.e.close();
+}

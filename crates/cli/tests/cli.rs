@@ -63,7 +63,7 @@ fn a_backup_and_a_restore_without_a_window() {
     assert!(code == 1 && out.contains("Do not reset this PC yet."), "nobody confirmed the drives: {out}");
 
     // A key that is only here. Built from two halves, so that nothing here looks like a real one.
-    let pem = format!("-----BEGIN {0}-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END {0}-----\n", ["PRIVATE", "KEY"].join(" "));
+    let pem = format!("-----BEGIN {0}-----\nMC4CAQAwBQYDK2VwBCIEIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH\n-----END {0}-----\n", ["PRIVATE", "KEY"].join(" "));
     put(old.m.profile().join("Documents/server.pem"), &pem);
     old.ok(&["scan"], "");
     let (code, out, err) = old.cli(&["keys"], "");

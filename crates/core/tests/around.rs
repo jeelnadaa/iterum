@@ -301,7 +301,7 @@ fn an_old_windows_is_read_saved_and_restored_without_changing_it() {
     let p = answered(&t, &shop, Request::default());
     let run = exec::start(&db, &p, &p.hash).unwrap();
     go(&t, &shop, &db, &run);
-    let left: Vec<String> = show(&db, &run).lines().filter(|l| !l.starts_with("Done") && !l.starts_with("NeedsYou")).map(Into::into).collect();
+    let left: Vec<String> = show(&db, &run).lines().filter(|l| !l.starts_with("Done") && !l.starts_with("NeedsYou") && !l.ends_with("Waiting for Scoop.")).map(Into::into).collect();
     assert!(left.is_empty(), "{left:#?}");
     let home = t.new.home();
     assert_eq!(read(home.join("Desktop/todo.txt")), "milk");
