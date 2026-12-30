@@ -78,6 +78,7 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}', PREVIOUS: '${{ needs.build.outputs.previous }}' }
       - name: Install, update, remove
         run: node scripts/check-release.mjs publish $env:VERSION $(if ($env:PREVIOUS) { 'previous' })
+        timeout-minutes: 20
         env:
           VERSION: ${{ needs.build.outputs.version }}
           PREVIOUS: ${{ needs.build.outputs.previous }}

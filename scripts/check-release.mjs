@@ -25,7 +25,7 @@ async function remove() {
 function works(v) {
   const a = about(); console.log(a)
   assert.equal(a.ended, 0); assert.equal(a.version, v); assert.equal(listed(), v)
-  assert.equal(execFileSync(join(at, 'iterum-cli.exe'), ['version']).toString().trim(), v)
+  assert.equal(execFileSync(join(at, 'iterum-cli.exe'), ['version'], { timeout: 60000 }).toString().trim(), v)
 }
 
 for (const name of ['Iterum-offline-setup.exe', 'Iterum-setup.exe']) {
@@ -41,10 +41,10 @@ for (const name of ['Iterum-offline-setup.exe', 'Iterum-setup.exe']) {
 const asker = process.env.ITERUM_CALL_HELPER
 if (asker) {
   const helper = join(at, 'iterum-helper.exe'), own = join(at, 'iterum-cli.exe'), kept = join(temp, 'cli.exe')
-  const stranger = execFileSync(asker, [helper]).toString().trim()
+  const stranger = execFileSync(asker, [helper], { timeout: 120000 }).toString().trim()
   assert.match(stranger, /^refused/, stranger); say(`a strange program is turned away (${stranger})`)
   copyFileSync(own, kept); copyFileSync(asker, own)
-  assert.equal(execFileSync(own, [helper]).toString().trim(), 'answered'); copyFileSync(kept, own); say('Iterum’s own program is answered')
+  assert.equal(execFileSync(own, [helper], { timeout: 120000 }).toString().trim(), 'answered'); copyFileSync(kept, own); say('Iterum’s own program is answered')
 }
 
 if (before) {
